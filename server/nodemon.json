@@ -1,0 +1,5 @@
+{
+  "watch": ["src"],
+  "ext": "js,json",
+  "ignore": ["*.pdf", "*.log", "src/assets/*.bin", "src/assets/*.txt"]
+}

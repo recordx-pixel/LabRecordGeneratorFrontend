@@ -1,0 +1,49 @@
+const mongoose = require("mongoose");
+
+const experimentSchema = new mongoose.Schema(
+    {
+        subjectId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Subject",
+            required: true
+        },
+
+        experimentNumber: {
+            type: Number,
+            required: true
+        },
+
+        experimentTitle: {
+            type: String,
+            required: true,
+            trim: true
+        },
+
+        githubUrl: {
+            type: String,
+            required: true,
+            trim: true
+        },
+
+        repositoryName: {
+            type: String,
+            required: true,
+            trim: true
+        }
+    },
+    {
+        timestamps: true
+    }
+);
+
+experimentSchema.index(
+    {
+        subjectId: 1,
+        experimentNumber: 1
+    },
+    {
+        unique: true
+    }
+);
+
+module.exports = mongoose.model("Experiment", experimentSchema);

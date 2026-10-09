@@ -1,0 +1,17 @@
+node_modules/
+.env
+.env.*
+!.env.example
+dist/
+record-preview.pdf
+
+# Generated files and local debugging artifacts
+server/RecordX-Test.pdf
+server/src/assets/layout_analysis.txt
+server/src/assets/obj6_*
+server/src/assets/p1_raw.bin
+server/src/assets/page_*
+server/src/assets/pages_info.txt
+server/src/assets/pdf_objects.txt
+server/src/services/test*Service.js
+record-preview.pdf
