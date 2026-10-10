@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 
 const studentSchema = new mongoose.Schema(
@@ -19,6 +20,12 @@ const studentSchema = new mongoose.Schema(
             type: String,
             required: true,
             trim: true
+        },
+
+        passwordHash: {
+            type: String,
+            required: true,
+            select: false
         }
     },
     {

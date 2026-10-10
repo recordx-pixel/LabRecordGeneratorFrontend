@@ -1,34 +1,24 @@
 import React from "react";
-import { Shield, GraduationCap, Sparkles } from "lucide-react";
+import { Shield } from "lucide-react";
+import ThemeToggle from "./ThemeToggle";
 
-export default function Header({ currentMode }) {
+export default function Header() {
     return (
         <header className="main-header">
             <div className="header-greeting">
                 <h2>
-                    {currentMode === "admin" ? (
-                        <>Good morning, Admin <span className="wave">👋</span></>
-                    ) : (
-                        <>Student Record Portal <Sparkles className="sparkle-icon" size={20} /></>
-                    )}
+                    Good morning, Admin <span className="wave">👋</span>
                 </h2>
                 <p>
-                    {currentMode === "admin"
-                        ? "Manage your laboratory experiments and GitHub configurations."
-                        : "Generate your laboratory record from your GitHub experiment repositories."}
+                    Manage course catalog, subjects, and laboratory experiments with MongoDB.
                 </p>
             </div>
 
-            <div className="header-badge">
-                {currentMode === "admin" ? (
-                    <span className="badge badge-admin">
-                        <Shield size={14} /> Admin
-                    </span>
-                ) : (
-                    <span className="badge badge-student">
-                        <GraduationCap size={14} /> Student View
-                    </span>
-                )}
+            <div className="header-badge" style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
+                <ThemeToggle />
+                <span className="badge badge-admin">
+                    <Shield size={14} /> Admin Portal
+                </span>
             </div>
         </header>
     );

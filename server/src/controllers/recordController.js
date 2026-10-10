@@ -59,9 +59,13 @@ const generateRecord = async (req, res) => {
             experimentNumber: 1
         });
 
-        // 4. Fetch GitHub repositories
+
+// 4. Fetch GitHub repositories
+        const forceRefresh = req.body.forceRefresh === true;
+
         const repositories = await getUserRepositories(
-            githubUsername
+            githubUsername,
+            { forceRefresh }
         );
 
         // 5. Match experiments with repositories

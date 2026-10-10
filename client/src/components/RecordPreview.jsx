@@ -16,6 +16,7 @@ import {
     GitBranch,
     RefreshCw
 } from "lucide-react";
+import DatePicker from "./DatePicker";
 
 export default function RecordPreview({
     record,
@@ -283,16 +284,13 @@ export default function RecordPreview({
                                                 aria-label={`Experiment number for row ${idx + 1}`}
                                             />
                                         </td>
-                                        <td>
-                                            <input
-                                                type="text"
-                                                className="table-input"
-                                                placeholder="DD/MM/YYYY"
+                                        <td className="date-cell">
+                                            <DatePicker
                                                 value={exp.date || ""}
-                                                onChange={(e) =>
-                                                    handleExperimentChange(idx, "date", e.target.value)
+                                                onChange={(val) =>
+                                                    handleExperimentChange(idx, "date", val)
                                                 }
-                                                aria-label={`Date for experiment ${idx + 1}`}
+                                                ariaLabel={`Date for experiment ${idx + 1}`}
                                             />
                                         </td>
                                         <td>
@@ -420,14 +418,12 @@ export default function RecordPreview({
                     <div className="declaration-meta-row">
                         <div className="declaration-date-group">
                             <label htmlFor="declDate">Declaration Date:</label>
-                            <input
+                            <DatePicker
                                 id="declDate"
-                                type="text"
-                                className="form-control form-control-sm"
-                                style={{ width: "140px" }}
                                 value={record.declaration?.date || ""}
-                                onChange={(e) => handleDeclarationDateChange(e.target.value)}
-                                placeholder="DD/MM/YYYY"
+                                onChange={handleDeclarationDateChange}
+                                ariaLabel="Declaration date"
+                                className="declaration-date-picker"
                             />
                         </div>
 

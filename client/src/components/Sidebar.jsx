@@ -1,7 +1,8 @@
 import React from "react";
-import { BookOpen, FlaskConical, User, ShieldAlert, GraduationCap, FileCheck } from "lucide-react";
+import { Link } from "react-router-dom";
+import { BookOpen, FlaskConical, User, Shield, GraduationCap } from "lucide-react";
 
-export default function Sidebar({ currentMode, setCurrentMode, activeTab, setActiveTab }) {
+export default function Sidebar({ activeTab = "subjects", setActiveTab }) {
     return (
         <aside className="sidebar">
             <div className="sidebar-brand">
@@ -10,54 +11,43 @@ export default function Sidebar({ currentMode, setCurrentMode, activeTab, setAct
                 </div>
                 <div className="brand-text">
                     <h1>RecordX</h1>
-                    <span className="brand-tagline">Laboratory Records</span>
+                    <span className="brand-tagline">Admin Control Panel</span>
                 </div>
             </div>
 
-            <div className="mode-toggle">
+            <nav className="sidebar-nav">
+                <div className="nav-section-title">Admin Management</div>
                 <button
-                    className={`mode-btn ${currentMode === "admin" ? "active" : ""}`}
-                    onClick={() => setCurrentMode("admin")}
+                    type="button"
+                    className={`nav-item ${activeTab === "subjects" ? "active" : ""}`}
+                    onClick={() => {
+                        setActiveTab && setActiveTab("subjects");
+                        document.querySelector(".subjects-section")?.scrollIntoView({ behavior: "smooth" });
+                    }}
                 >
-                    <ShieldAlert size={16} />
-                    <span>Admin</span>
+                    <BookOpen size={18} />
+                    <span>Subjects</span>
                 </button>
                 <button
-                    className={`mode-btn ${currentMode === "student" ? "active" : ""}`}
-                    onClick={() => setCurrentMode("student")}
+                    type="button"
+                    className={`nav-item ${activeTab === "experiments" ? "active" : ""}`}
+                    onClick={() => {
+                        setActiveTab && setActiveTab("experiments");
+                        document.querySelector(".experiments-section")?.scrollIntoView({ behavior: "smooth" });
+                    }}
                 >
-                    <GraduationCap size={16} />
-                    <span>Student</span>
+                    <FlaskConical size={18} />
+                    <span>Experiments</span>
                 </button>
-            </div>
 
-            {currentMode === "admin" ? (
-                <nav className="sidebar-nav">
-                    <div className="nav-section-title">Admin Navigation</div>
-                    <button
-                        className={`nav-item ${activeTab === "subjects" ? "active" : ""}`}
-                        onClick={() => setActiveTab("subjects")}
-                    >
-                        <BookOpen size={18} />
-                        <span>Subjects</span>
-                    </button>
-                    <button
-                        className={`nav-item ${activeTab === "experiments" ? "active" : ""}`}
-                        onClick={() => setActiveTab("experiments")}
-                    >
-                        <FlaskConical size={18} />
-                        <span>Experiments</span>
-                    </button>
-                </nav>
-            ) : (
-                <nav className="sidebar-nav">
-                    <div className="nav-section-title">Student Portal</div>
-                    <button className="nav-item active">
-                        <FileCheck size={18} />
-                        <span>Generate Record</span>
-                    </button>
-                </nav>
-            )}
+                <div className="nav-section-title" style={{ marginTop: "1.5rem" }}>
+                    Portals
+                </div>
+                <Link to="/" className="sidebar-portal-link" title="Navigate to Student Record Generator">
+                    <GraduationCap size={18} />
+                    <span>Student Portal</span>
+                </Link>
+            </nav>
 
             <div className="sidebar-footer">
                 <div className="user-profile">
@@ -65,10 +55,8 @@ export default function Sidebar({ currentMode, setCurrentMode, activeTab, setAct
                         <User size={18} />
                     </div>
                     <div className="user-info">
-                        <span className="user-name">{currentMode === "admin" ? "Admin Mode" : "Student Mode"}</span>
-                        <span className="user-role">
-                            {currentMode === "admin" ? "Record Configuration" : "Record Generation"}
-                        </span>
+                        <span className="user-name">Administrator</span>
+                        <span className="user-role">Laboratory Curator</span>
                     </div>
                 </div>
             </div>

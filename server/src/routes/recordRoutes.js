@@ -4,6 +4,7 @@ const {
     generatePdf
 } = require("../controllers/recordController");
 
+
 const router = express.Router();
 
 router.post("/generate", generateRecord);

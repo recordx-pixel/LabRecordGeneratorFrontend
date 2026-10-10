@@ -1,22 +1,17 @@
-const matchExperimentsWithRepositories = (
-    experiments,
-    repositories
-) => {
+const matchExperimentsWithRepositories = (experiments, repositories) => {
     return experiments.map((experiment) => {
         const matchedRepository = repositories.find(
-            (repo) =>
-                repo.name === experiment.repositoryName
+            (repo) => repo.name === experiment.repositoryName
         );
 
         return {
             experimentNumber: experiment.experimentNumber,
             experimentTitle: experiment.experimentTitle,
             repositoryName: experiment.repositoryName,
-            githubUrl: experiment.githubUrl,
-            matched: !!matchedRepository,
-            repositoryUrl: matchedRepository
+            githubUrl: matchedRepository
                 ? matchedRepository.htmlUrl
-                : null
+                : null,
+            matched: !!matchedRepository
         };
     });
 };
