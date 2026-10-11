@@ -1,8 +1,16 @@
 import React from "react";
-import { Link } from "react-router-dom";
-import { BookOpen, FlaskConical, User, Shield, GraduationCap } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { BookOpen, FlaskConical, User, Shield, GraduationCap, LogOut } from "lucide-react";
 
 export default function Sidebar({ activeTab = "subjects", setActiveTab }) {
+    const navigate = useNavigate();
+
+    const handleAdminLogout = () => {
+        localStorage.removeItem("recordx_admin_token");
+        localStorage.removeItem("recordx_admin_user");
+        navigate("/admin/login", { replace: true });
+    };
+
     return (
         <aside className="sidebar">
             <div className="sidebar-brand">
@@ -59,6 +67,33 @@ export default function Sidebar({ activeTab = "subjects", setActiveTab }) {
                         <span className="user-role">Laboratory Curator</span>
                     </div>
                 </div>
+
+                <button
+                    type="button"
+                    onClick={handleAdminLogout}
+                    className="sidebar-logout-btn"
+                    title="Sign out of Admin Dashboard"
+                    style={{
+                        marginTop: "10px",
+                        width: "100%",
+                        padding: "8px 12px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--border-color, #e2e8f0)",
+                        background: "transparent",
+                        color: "var(--text-secondary, #64748b)",
+                        fontSize: "13px",
+                        fontWeight: "600",
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "6px",
+                        transition: "all 0.2s"
+                    }}
+                >
+                    <LogOut size={14} />
+                    <span>Sign Out</span>
+                </button>
             </div>
         </aside>
     );

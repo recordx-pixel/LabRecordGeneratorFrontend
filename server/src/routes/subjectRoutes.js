@@ -7,11 +7,16 @@ const {
     deleteSubject
 } = require("../controllers/subjectController");
 
+const { requireAdmin } = require("../middleware/authMiddleware");
+
 const router = express.Router();
 
+// Public: students can view subjects
 router.get("/", getSubjects);
-router.post("/", createSubject);
-router.put("/:subjectId", updateSubject);
-router.delete("/:subjectId", deleteSubject);
+
+// Admin only: subject management
+router.post("/", requireAdmin, createSubject);
+router.put("/:subjectId", requireAdmin, updateSubject);
+router.delete("/:subjectId", requireAdmin, deleteSubject);
 
 module.exports = router;

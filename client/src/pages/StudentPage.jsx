@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import {
     Sparkles,
     FileText,
@@ -10,8 +10,7 @@ import {
     AlertCircle,
     RefreshCw,
     FlaskConical,
-    ShieldAlert,
-    Eye
+    LogOut
 } from "lucide-react";
 import RecordPreview from "../components/RecordPreview";
 import SubjectSelectDropdown from "../components/SubjectSelectDropdown";
@@ -20,13 +19,35 @@ import ThemeToggle from "../components/ThemeToggle";
 import * as api from "../services/api";
 
 export default function StudentPage() {
-    // Form Inputs
-    const [registerNumber, setRegisterNumber] = useState("");
-    const [studentName, setStudentName] = useState("");
-    const [githubUsername, setGithubUsername] = useState("");
+    const navigate = useNavigate();
+
+    const [savedStudentUser] = useState(() => {
+        try {
+            return JSON.parse(localStorage.getItem("recordx_student_user") || "null");
+        } catch {
+            return null;
+        }
+    });
+
+    // Form Inputs prefilled from student session
+    const [registerNumber, setRegisterNumber] = useState(
+        () => savedStudentUser?.registerNumber || ""
+    );
+    const [studentName, setStudentName] = useState(
+        () => savedStudentUser?.studentName || ""
+    );
+    const [githubUsername, setGithubUsername] = useState(
+        () => savedStudentUser?.githubUsername || ""
+    );
     const [selectedSubjectId, setSelectedSubjectId] = useState("");
     const [subjectCode, setSubjectCode] = useState("");
     const [subjectName, setSubjectName] = useState("");
+
+    const handleLogout = () => {
+        localStorage.removeItem("recordx_student_token");
+        localStorage.removeItem("recordx_student_user");
+        navigate("/", { replace: true });
+    };
 
     // Subject data state
     const [subjectList, setSubjectList] = useState([]);
@@ -303,10 +324,43 @@ export default function StudentPage() {
 
                 <div className="student-navbar-actions">
                     <ThemeToggle />
-                    <Link to="/admin" className="btn-nav-admin" title="Open Admin Dashboard">
-                        <ShieldAlert size={15} />
-                        <span>Admin Dashboard</span>
-                    </Link>
+                    {savedStudentUser && (
+                        <div
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "6px",
+                                padding: "6px 12px",
+                                borderRadius: "20px",
+                                background: "var(--card-bg, rgba(255, 255, 255, 0.8))",
+                                border: "1px solid var(--border-color, #e2e8f0)",
+                                fontSize: "13px",
+                                fontWeight: "600",
+                                color: "var(--text-primary, #1e293b)"
+                            }}
+                            title={`Logged in as ${savedStudentUser.email || savedStudentUser.studentName}`}
+                        >
+                            <User size={14} style={{ color: "#4f46e5" }} />
+                            <span>{savedStudentUser.studentName || savedStudentUser.registerNumber}</span>
+                        </div>
+                    )}
+                    <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="btn btn-outline"
+                        style={{
+                            padding: "6px 14px",
+                            fontSize: "13px",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            cursor: "pointer"
+                        }}
+                        title="Sign out of student account"
+                    >
+                        <LogOut size={14} />
+                        <span>Sign Out</span>
+                    </button>
                 </div>
             </header>
 

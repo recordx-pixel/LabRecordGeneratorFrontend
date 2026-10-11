@@ -60,7 +60,7 @@ const generateRecord = async (req, res) => {
         });
 
 
-// 4. Fetch GitHub repositories
+        // 4. Fetch GitHub repositories
         const forceRefresh = req.body.forceRefresh === true;
 
         const repositories = await getUserRepositories(

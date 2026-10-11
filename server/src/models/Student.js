@@ -22,9 +22,31 @@ const studentSchema = new mongoose.Schema(
             trim: true
         },
 
+        email: {
+            type: String,
+            trim: true,
+            lowercase: true,
+            unique: true,
+            sparse: true
+        },
+
+        emailVerified: {
+            type: Boolean,
+            default: false
+        },
+
+        emailVerificationTokenHash: {
+            type: String,
+            select: false
+        },
+
+        emailVerificationExpiresAt: {
+            type: Date,
+            select: false
+        },
+
         passwordHash: {
             type: String,
-            required: true,
             select: false
         }
     },
@@ -34,3 +56,4 @@ const studentSchema = new mongoose.Schema(
 );
 
 module.exports = mongoose.model("Student", studentSchema);
+
