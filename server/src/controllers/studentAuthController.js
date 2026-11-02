@@ -46,10 +46,14 @@ const studentRegister = async (req, res) => {
             });
         }
 
-        if (!process.env.RESEND_API_KEY || !process.env.MAIL_FROM) {
+        if (
+            !process.env.BREVO_API_KEY ||
+            !process.env.MAIL_FROM ||
+            !process.env.CLIENT_URL
+        ) {
             return res.status(500).json({
                 success: false,
-                message: "Email service is not configured"
+                message: "Brevo email service is not configured"
             });
         }
 

@@ -415,7 +415,7 @@ const drawDeclaration = (doc, x, y, totalWidth, record) => {
         .fontSize(11.5)
         .fillColor(COLORS.black)
         .text(
-            "Learner's Signature :                                ",
+            "Learner's Signature :",
             rightColX,  
             dateRowY
         );

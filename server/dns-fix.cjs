@@ -1,6 +1,5 @@
-
 const dns = require("node:dns");
 
-dns.setServers(["10.220.237.37"]);
+dns.setServers(["2001:4860:4860::6464"]);
 
 require("./src/server.js");

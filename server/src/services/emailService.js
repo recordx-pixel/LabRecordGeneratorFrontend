@@ -1,72 +1,101 @@
 
-const { Resend } = require("resend");
+const sendVerificationEmail = async ({
+    email,
+    studentName,
+    token
+}) => {
+    const apiKey = process.env.BREVO_API_KEY;
+    const mailFrom = process.env.MAIL_FROM;
+    const clientUrl = process.env.CLIENT_URL;
 
-function escapeHtml(value) {
-    return String(value).replace(/[&<>"']/g, (character) => ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#39;"
-    })[character]);
-}
-
-async function sendVerificationEmail({ email, studentName, token }) {
-    if (!process.env.RESEND_API_KEY) {
-        throw new Error("RESEND_API_KEY is not configured");
+    if (!apiKey || !mailFrom || !clientUrl) {
+        throw new Error(
+            "Missing BREVO_API_KEY, MAIL_FROM, or CLIENT_URL"
+        );
     }
 
-    if (!process.env.MAIL_FROM) {
-        throw new Error("MAIL_FROM is not configured");
-    }
+    // Supports: RecordX <verified-sender@example.com>
+    const match = mailFrom.match(/^\s*(.*?)\s*<([^<>]+)>\s*$/);
 
-    const clientUrl = process.env.CLIENT_URL || "http://localhost:5173";
-    const verificationUrl = new URL("/verify-email", clientUrl);
+    const sender = {
+        name: match ? match[1].trim() : "RecordX",
+        email: match ? match[2].trim() : mailFrom.trim()
+    };
 
+    const verificationUrl = new URL(
+        "/verify-email",
+        clientUrl
+    );
     verificationUrl.searchParams.set("token", token);
 
-    const safeName = escapeHtml(studentName);
-    const safeUrl = escapeHtml(verificationUrl.toString());
+    const escapeHtml = (value) =>
+        String(value || "").replace(/[&<>"']/g, (char) => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        })[char]);
 
-    const resend = new Resend(process.env.RESEND_API_KEY);
+    const safeName = escapeHtml(studentName || "Student");
+    const link = verificationUrl.toString();
 
-    const { data, error } = await resend.emails.send({
-        from: process.env.MAIL_FROM,
-        to: [email],
-        subject: "Verify your RecordX email address",
-        text: [
-            `Hello ${studentName},`,
-            "",
-            "Please verify your email address to activate your RecordX student account.",
-            "",
-            verificationUrl.toString(),
-            "",
-            "If you did not register for RecordX, you can ignore this email."
-        ].join("\n"),
-        html: `
-            <div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:24px;color:#1e293b">
-                <h2 style="color:#4338ca">Welcome to RecordX</h2>
-                <p>Hello ${safeName},</p>
-                <p>Please verify your email address to activate your student account.</p>
-                <p>
-                    <a href="${safeUrl}"
-                       style="display:inline-block;background:#4f46e5;color:white;padding:12px 20px;text-decoration:none;border-radius:8px">
-                        Verify Email Address
-                    </a>
-                </p>
-                <p>If the button does not work, open this link:</p>
-                <p>${safeUrl}</p>
-                <p>If you did not register for RecordX, you can ignore this email.</p>
-            </div>
-        `
-    });
+    const response = await fetch(
+        "https://api.brevo.com/v3/smtp/email",
+        {
+            method: "POST",
+            headers: {
+                "accept": "application/json",
+                "api-key": apiKey,
+                "content-type": "application/json"
+            },
+            body: JSON.stringify({
+                sender,
+                to: [{
+                    email,
+                    name: studentName || "Student"
+                }],
+                subject: "Verify your RecordX account",
+                htmlContent: `
+                    <div style="font-family:Arial,sans-serif;line-height:1.6">
+                        <h2>Welcome to RecordX, ${safeName}!</h2>
+                        <p>Please verify your email address to activate your account.</p>
+                        <p>
+                            <a href="${link}"
+                               style="display:inline-block;padding:12px 20px;
+                               background:#2563eb;color:#fff;text-decoration:none;
+                               border-radius:6px">
+                                Verify Email Address
+                            </a>
+                        </p>
+                        <p>This link expires in 24 hours.</p>
+                        <p>If you did not register, ignore this email.</p>
+                    </div>
+                `,
+                textContent:
+                    `Welcome to RecordX, ${studentName || "Student"}!\n\n` +
+                    `Verify your email: ${link}\n\n` +
+                    "This link expires in 24 hours."
+            })
+        }
+    );
 
-    if (error) {
-        console.error("Resend email delivery error:", error.message);
-        throw new Error(error.message || "Unable to send verification email");
+    if (!response.ok) {
+        const details = await response.text();
+
+        // Do not log API keys or verification tokens.
+        console.error(
+            "Brevo send failed:",
+            response.status,
+            details.slice(0, 1000)
+        );
+
+        throw new Error(
+            `Brevo could not send the verification email (HTTP ${response.status})`
+        );
     }
 
-    return data;
-}
+    console.log("Verification email accepted by Brevo.");
+};
 
 module.exports = { sendVerificationEmail };
