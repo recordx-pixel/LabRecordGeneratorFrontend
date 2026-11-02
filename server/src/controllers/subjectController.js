@@ -1,4 +1,4 @@
-const Subject = require("../models/subject");
+const Subject = require("../models/Subject");
 
 const getSubjects = async (req, res) => {
     try {
