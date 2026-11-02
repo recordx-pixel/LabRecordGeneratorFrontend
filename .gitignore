@@ -15,3 +15,5 @@ server/src/assets/pages_info.txt
 server/src/assets/pdf_objects.txt
 server/src/services/test*Service.js
 record-preview.pdf
+
+database-backup/
