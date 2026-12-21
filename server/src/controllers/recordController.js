@@ -3,7 +3,8 @@ const Subject = require("../models/Subject");
 const Experiment = require("../models/Experiment");
 
 const {
-    getUserRepositories
+    getUserRepositories,
+    decryptToken
 } = require("../services/githubService");
 
 const {
@@ -60,12 +61,26 @@ const generateRecord = async (req, res) => {
         });
 
 
-        // 4. Fetch GitHub repositories
+        // 4. Fetch public GitHub repositories (use student's connected OAuth account when available)
         const forceRefresh = req.body.forceRefresh === true;
 
+        let effectiveGithubUsername = githubUsername.trim();
+        let accessToken = null;
+
+        if (req.student?.studentId) {
+            const studentDoc = await Student.findById(req.student.studentId).select(
+                "+githubAccessToken"
+            );
+
+            if (studentDoc?.githubConnected && studentDoc.githubUsername) {
+                effectiveGithubUsername = studentDoc.githubUsername;
+                accessToken = decryptToken(studentDoc.githubAccessToken);
+            }
+        }
+
         const repositories = await getUserRepositories(
-            githubUsername,
-            { forceRefresh }
+            effectiveGithubUsername,
+            { forceRefresh, accessToken }
         );
 
         // 5. Match experiments with repositories
@@ -80,7 +95,7 @@ const generateRecord = async (req, res) => {
             student: {
                 registerNumber,
                 studentName,
-                githubUsername
+                githubUsername: effectiveGithubUsername
             },
 
             subject: {
@@ -91,16 +106,29 @@ const generateRecord = async (req, res) => {
             experiments: matchedExperiments
         };
 
-        // 7. Return temporary record
+        // 7. Return temporary record and fetched public repositories for manual matching
         res.json({
             success: true,
-            record
+            record,
+            repositories
         });
 
     } catch (error) {
+        if (error.code === "GITHUB_TOKEN_INVALID" && req.student?.studentId) {
+            await Student.findByIdAndUpdate(req.student.studentId, {
+                githubConnected: false,
+                githubConnectedAt: null,
+                $unset: { githubAccessToken: 1 }
+            });
+            return res.status(401).json({
+                success: false,
+                message: error.message
+            });
+        }
+
         console.error(error);
 
-        res.status(500).json({
+        res.status(error.statusCode || 500).json({
             success: false,
             message: error.message
         });

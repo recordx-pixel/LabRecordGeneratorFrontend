@@ -22,6 +22,38 @@ const studentSchema = new mongoose.Schema(
             trim: true
         },
 
+        githubId: {
+            type: String,
+            trim: true,
+            unique: true,
+            sparse: true
+        },
+
+        githubConnected: {
+            type: Boolean,
+            default: false
+        },
+
+        githubConnectedAt: {
+            type: Date,
+            default: null
+        },
+
+        githubAccessToken: {
+            type: String,
+            select: false
+        },
+
+        githubOAuthStateHash: {
+            type: String,
+            select: false
+        },
+
+        githubOAuthStateExpiresAt: {
+            type: Date,
+            select: false
+        },
+
         email: {
             type: String,
             trim: true,

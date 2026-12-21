@@ -1,7 +1,6 @@
-import React, { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useCallback, useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
-    Sparkles,
     FileText,
     BookOpen,
     User,
@@ -10,7 +9,15 @@ import {
     AlertCircle,
     RefreshCw,
     FlaskConical,
-    LogOut
+    LogOut,
+    LayoutDashboard,
+    ShieldCheck,
+    CheckCircle2,
+    Menu,
+    X,
+    Search,
+    Link2,
+    Unlink
 } from "lucide-react";
 import RecordPreview from "../components/RecordPreview";
 import SubjectSelectDropdown from "../components/SubjectSelectDropdown";
@@ -18,16 +25,39 @@ import Toast from "../components/Toast";
 import ThemeToggle from "../components/ThemeToggle";
 import * as api from "../services/api";
 
+function getInitials(name, fallback = "ST") {
+    if (!name || !name.trim()) return fallback;
+    const parts = name.trim().split(/\s+/);
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+const OAUTH_ERROR_MESSAGES = {
+    access_denied: "GitHub authorization was cancelled.",
+    invalid_state: "GitHub authorization expired or was already used. Please try again.",
+    invalid_request: "Invalid GitHub callback parameters. Please try connecting again.",
+    already_linked: "This GitHub account is already linked to another RecordX student account.",
+    token_exchange_failed: "Unable to complete GitHub authorization. Please try again.",
+    profile_fetch_failed: "Connected to GitHub, but failed to read your profile.",
+    not_configured: "GitHub OAuth is not configured on the server.",
+    oauth_failed: "GitHub connection failed. Please try again.",
+    callback_failed: "Something went wrong while connecting GitHub. Please try again."
+};
+
 export default function StudentPage() {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
 
-    const [savedStudentUser] = useState(() => {
+    const [savedStudentUser, setSavedStudentUser] = useState(() => {
         try {
             return JSON.parse(localStorage.getItem("recordx_student_user") || "null");
         } catch {
             return null;
         }
     });
+
+    const [activeSection, setActiveSection] = useState("setup");
+    const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
     // Form Inputs prefilled from student session
     const [registerNumber, setRegisterNumber] = useState(
@@ -39,34 +69,104 @@ export default function StudentPage() {
     const [githubUsername, setGithubUsername] = useState(
         () => savedStudentUser?.githubUsername || ""
     );
+    const [githubConnected, setGithubConnected] = useState(
+        () => Boolean(savedStudentUser?.githubConnected)
+    );
+    const [githubConnectedAt, setGithubConnectedAt] = useState(
+        () => savedStudentUser?.githubConnectedAt || null
+    );
+    const [isConnectingGitHub, setIsConnectingGitHub] = useState(false);
+    const [isDisconnectingGitHub, setIsDisconnectingGitHub] = useState(false);
     const [selectedSubjectId, setSelectedSubjectId] = useState("");
     const [subjectCode, setSubjectCode] = useState("");
     const [subjectName, setSubjectName] = useState("");
+
+    const [subjectList, setSubjectList] = useState([]);
+    const [isLoadingSubjects, setIsLoadingSubjects] = useState(false);
+
+    const [isGenerating, setIsGenerating] = useState(false);
+    const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+    const [generatedRecord, setGeneratedRecord] = useState(null);
+    const [availableRepositories, setAvailableRepositories] = useState([]);
+    const [isLoadingRepositories, setIsLoadingRepositories] = useState(false);
+
+    const [formError, setFormError] = useState("");
+    const [toast, setToast] = useState({ type: "", message: "" });
+
+    const showToast = useCallback((type, message) => {
+        setToast({ type, message });
+        setTimeout(() => {
+            setToast({ type: "", message: "" });
+        }, 5000);
+    }, []);
+
+    const syncStoredStudent = useCallback((updates) => {
+        setSavedStudentUser((prev) => {
+            const next = { ...(prev || {}), ...updates };
+            try {
+                localStorage.setItem("recordx_student_user", JSON.stringify(next));
+            } catch {
+                // Ignore storage write errors
+            }
+            return next;
+        });
+    }, []);
+
+    const refreshGitHubStatus = useCallback(async () => {
+        try {
+            const status = await api.getGitHubStatus();
+            const connected = Boolean(status?.connected);
+            const verifiedUsername = status?.username || "";
+            setGithubConnected(connected);
+            setGithubConnectedAt(status?.connectedAt || null);
+            if (verifiedUsername) {
+                setGithubUsername(verifiedUsername);
+            }
+            syncStoredStudent({
+                githubConnected: connected,
+                githubConnectedAt: status?.connectedAt || null,
+                ...(verifiedUsername ? { githubUsername: verifiedUsername } : {})
+            });
+            return status;
+        } catch (err) {
+            console.error("Failed to fetch GitHub status:", err);
+            return null;
+        }
+    }, [syncStoredStudent]);
+
+    const handleConnectGitHub = async () => {
+        try {
+            setIsConnectingGitHub(true);
+            setFormError("");
+            const authorizationUrl = await api.getGitHubConnectUrl();
+            window.location.href = authorizationUrl;
+        } catch (err) {
+            console.error("GitHub connect error:", err);
+            showToast("error", err.message || "Unable to connect GitHub account.");
+            setIsConnectingGitHub(false);
+        }
+    };
+
+    const handleDisconnectGitHub = async () => {
+        try {
+            setIsDisconnectingGitHub(true);
+            await api.disconnectGitHub();
+            setGithubConnected(false);
+            setGithubConnectedAt(null);
+            syncStoredStudent({ githubConnected: false, githubConnectedAt: null });
+            showToast("success", "GitHub account disconnected.");
+        } catch (err) {
+            console.error("GitHub disconnect error:", err);
+            showToast("error", err.message || "Unable to disconnect GitHub account.");
+        } finally {
+            setIsDisconnectingGitHub(false);
+        }
+    };
 
     const handleLogout = () => {
         localStorage.removeItem("recordx_student_token");
         localStorage.removeItem("recordx_student_user");
         navigate("/", { replace: true });
-    };
-
-    // Subject data state
-    const [subjectList, setSubjectList] = useState([]);
-    const [isLoadingSubjects, setIsLoadingSubjects] = useState(false);
-
-    // Record Generation & Preview States
-    const [isGenerating, setIsGenerating] = useState(false);
-    const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
-    const [generatedRecord, setGeneratedRecord] = useState(null);
-
-    // Feedback States
-    const [formError, setFormError] = useState("");
-    const [toast, setToast] = useState({ type: "", message: "" });
-
-    const showToast = (type, message) => {
-        setToast({ type, message });
-        setTimeout(() => {
-            setToast({ type: "", message: "" });
-        }, 5000);
     };
 
     const loadSubjects = async () => {
@@ -82,12 +182,32 @@ export default function StudentPage() {
         }
     };
 
-    // Load subjects from backend on mount
     useEffect(() => {
         loadSubjects();
+        refreshGitHubStatus();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    // When a subject is selected from custom catalog dropdown
+    useEffect(() => {
+        const githubParam = searchParams.get("github");
+        if (!githubParam) return;
+
+        if (githubParam === "connected") {
+            refreshGitHubStatus().then((status) => {
+                const handle = status?.username ? `@${status.username}` : "your account";
+                showToast("success", `GitHub account connected (${handle}). Public repositories will be synced automatically.`);
+            });
+        } else if (githubParam === "error") {
+            const reason = searchParams.get("reason") || "oauth_failed";
+            showToast(
+                "error",
+                OAUTH_ERROR_MESSAGES[reason] || OAUTH_ERROR_MESSAGES.oauth_failed
+            );
+        }
+
+        navigate("/student", { replace: true });
+    }, [searchParams, navigate, refreshGitHubStatus, showToast]);
+
     const handleSubjectSelect = (sub) => {
         if (!sub) {
             setSelectedSubjectId("");
@@ -101,117 +221,38 @@ export default function StudentPage() {
         setFormError("");
     };
 
-    // Live on-screen preview without downloading
-    const handleInstantPreview = async () => {
-        setFormError("");
-
-        if (!subjectCode.trim() && !subjectName.trim()) {
-            setFormError("Please select a subject from catalog or enter Subject Code and Name to preview.");
-            return;
-        }
-
-        try {
-            setIsGenerating(true);
-            let exps = [];
-
-            // If catalog subject is selected, fetch its official experiments from backend
-            if (selectedSubjectId) {
-                try {
-                    const fetched = await api.getExperiments(selectedSubjectId);
-                    if (Array.isArray(fetched) && fetched.length > 0) {
-                        exps = fetched;
-                    }
-                } catch (err) {
-                    console.warn("Could not fetch experiments for selected subject:", err);
-                }
-            }
-
-            // Fallback default experiment skeleton if no backend experiments exist yet
-            if (exps.length === 0) {
-                exps = [
-                    { experimentNumber: 1, experimentTitle: "Study of Basic Commands & System Configuration", githubUrl: "" },
-                    { experimentNumber: 2, experimentTitle: "Design and Implementation of Core Schema", githubUrl: "" },
-                    { experimentNumber: 3, experimentTitle: "Data Manipulation and Query Optimization", githubUrl: "" },
-                    { experimentNumber: 4, experimentTitle: "Transaction Management and Integrity Constraints", githubUrl: "" }
-                ];
-            }
-
-            const usernameClean = githubUsername.trim();
-            const instantRecord = {
-                student: {
-                    registerNumber: registerNumber.trim() || "212225240107",
-                    studentName: studentName.trim() || "Student Name",
-                    githubUsername: usernameClean || "github-student"
-                },
-                subject: {
-                    subjectCode: subjectCode.trim() || "19CS404",
-                    subjectName: subjectName.trim() || "Course Laboratory"
-                },
-                experiments: exps.map((e, idx) => {
-                    const repoSlug = (e.experimentTitle || `exp-${idx + 1}`)
-                        .toLowerCase()
-                        .replace(/[^a-z0-9]/g, "-")
-                        .replace(/-+/g, "-");
-                    return {
-                        experimentNumber: e.experimentNumber || idx + 1,
-                        experimentTitle: e.experimentTitle || `Experiment ${idx + 1}`,
-                        githubUrl: e.githubUrl || (usernameClean ? `https://github.com/${usernameClean}/${repoSlug}` : ""),
-                        repositoryName: repoSlug,
-                        date: new Date().toLocaleDateString("en-GB"),
-                        mark: "",
-                        matched: Boolean(e.githubUrl)
-                    };
-                }),
-                declaration: {
-                    confirmed: false,
-                    date: new Date().toLocaleDateString("en-GB")
-                }
-            };
-
-            setGeneratedRecord(instantRecord);
-            showToast("success", "Live preview generated without downloading! You can edit any field below.");
-
-            setTimeout(() => {
-                const previewElement = document.getElementById("record-preview-section");
-                if (previewElement) {
-                    previewElement.scrollIntoView({ behavior: "smooth" });
-                }
-            }, 100);
-        } catch (err) {
-            console.error("Instant preview error:", err);
-            setFormError(err.message || "Failed to generate instant preview.");
-        } finally {
-            setIsGenerating(false);
+    const navigateToSection = (sectionId, domId) => {
+        setActiveSection(sectionId);
+        setMobileMenuOpen(false);
+        const el = document.getElementById(domId);
+        if (el) {
+            el.scrollIntoView({ behavior: "smooth", block: "start" });
         }
     };
 
-
     const handleGenerateRecord = async (e, forceRefresh = false) => {
-        if (e) {
-            e.preventDefault();
-        }
+        if (e) e.preventDefault();
 
         setFormError("");
 
-        // Validation
         if (!registerNumber.trim()) {
-            setFormError("Register Number is required.");
+            setFormError("Register number is required.");
             return;
         }
         if (!studentName.trim()) {
-            setFormError("Student Name is required.");
+            setFormError("Student name is required.");
             return;
         }
         if (!githubUsername.trim()) {
-            setFormError("GitHub Username is required.");
+            setFormError("GitHub username is required.");
             return;
         }
         if (!subjectCode.trim()) {
-            setFormError("Subject Code is required.");
+            setFormError("Subject code is required.");
             return;
         }
         if (!subjectName.trim()) {
-            setFormError("Subject Name is required.");
+            setFormError("Subject name is required.");
             return;
         }
 
@@ -227,9 +268,10 @@ export default function StudentPage() {
                 forceRefresh
             };
 
-            const recordData = await api.generateRecord(payload);
+            const { record: recordData, repositories } = await api.generateRecord(payload);
 
-            // Initialize default date & confirmation in declaration
+            setAvailableRepositories(repositories || []);
+
             const initializedRecord = {
                 ...recordData,
                 declaration: {
@@ -244,18 +286,29 @@ export default function StudentPage() {
             };
 
             setGeneratedRecord(initializedRecord);
-            showToast("success", "Laboratory record generated successfully! Review and edit details below.");
+            setActiveSection("preview");
+            const unmatchedTotal = (initializedRecord.experiments || []).filter((exp) => !exp.matched).length;
+            showToast(
+                "success",
+                unmatchedTotal > 0
+                    ? `Record generated. ${unmatchedTotal} experiment(s) unmatched — select from your repositories below.`
+                    : "Laboratory record generated with all experiments matched."
+            );
 
             setTimeout(() => {
                 const previewElement = document.getElementById("record-preview-section");
                 if (previewElement) {
-                    previewElement.scrollIntoView({ behavior: "smooth" });
+                    previewElement.scrollIntoView({ behavior: "smooth", block: "start" });
                 }
             }, 100);
-
         } catch (error) {
             console.error("Generate record error:", error);
-            setFormError(error.message || "Failed to generate record. Please verify GitHub username and subject.");
+            if (error.status === 401 && /github/i.test(error.message || "")) {
+                refreshGitHubStatus();
+            }
+            setFormError(
+                error.message || "Failed to generate record. Please verify GitHub username and subject."
+            );
             showToast("error", error.message || "Failed to generate record.");
         } finally {
             setIsGenerating(false);
@@ -266,7 +319,7 @@ export default function StudentPage() {
         if (!finalRecord) return;
 
         if (finalRecord.declaration?.confirmed !== true) {
-            showToast("error", "You must confirm and approve the declaration before generating the PDF.");
+            showToast("error", "Please confirm the academic declaration before downloading the PDF.");
             return;
         }
 
@@ -274,7 +327,6 @@ export default function StudentPage() {
             setIsDownloadingPdf(true);
             const blob = await api.generateRecordPdf(finalRecord);
 
-            // Create download anchor and trigger download
             const url = window.URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.style.display = "none";
@@ -286,7 +338,7 @@ export default function StudentPage() {
             window.URL.revokeObjectURL(url);
             document.body.removeChild(a);
 
-            showToast("success", "Official Record PDF downloaded successfully!");
+            showToast("success", "Official laboratory record PDF downloaded.");
         } catch (error) {
             console.error("PDF download error:", error);
             showToast("error", error.message || "Failed to generate PDF. Please try again.");
@@ -295,13 +347,43 @@ export default function StudentPage() {
         }
     };
 
+    const handleRefreshRepositories = useCallback(async () => {
+        if (!githubConnected) {
+            showToast("error", "Connect your GitHub account to refresh your repositories.");
+            return;
+        }
+        try {
+            setIsLoadingRepositories(true);
+            const data = await api.getGitHubRepositories(true);
+            setAvailableRepositories(Array.isArray(data.repositories) ? data.repositories : []);
+            showToast("success", `Loaded ${(data.repositories || []).length} public repositories.`);
+        } catch (err) {
+            console.error("Failed to refresh repositories:", err);
+            showToast("error", err.message || "Unable to refresh repositories.");
+        } finally {
+            setIsLoadingRepositories(false);
+        }
+    }, [githubConnected, showToast]);
+
     const handleReset = () => {
         setGeneratedRecord(null);
+        setAvailableRepositories([]);
+        setActiveSection("setup");
         window.scrollTo({ top: 0, behavior: "smooth" });
     };
 
+    const totalExperiments = generatedRecord?.experiments?.length || 0;
+    const matchedExperiments = (generatedRecord?.experiments || []).filter((e) => e.matched).length;
+    const unmatchedExperiments = totalExperiments - matchedExperiments;
+    const matchPercentage =
+        totalExperiments > 0 ? Math.round((matchedExperiments / totalExperiments) * 100) : 0;
+    const isDeclarationApproved = Boolean(generatedRecord?.declaration?.confirmed);
+
+    const displayName = savedStudentUser?.studentName || studentName || "Student";
+    const displayReg = savedStudentUser?.registerNumber || registerNumber || "Student Account";
+
     return (
-        <div className="student-standalone-layout">
+        <div className="app-container">
             {toast.message && (
                 <Toast
                     type={toast.type}
@@ -310,255 +392,503 @@ export default function StudentPage() {
                 />
             )}
 
-            {/* Student Top Navigation Bar */}
-            <header className="student-navbar">
-                <div className="student-navbar-brand">
-                    <div className="brand-logo">
-                        <FlaskConical className="brand-icon" size={24} />
+            <div
+                className={`sidebar-overlay ${mobileMenuOpen ? "open" : ""}`}
+                onClick={() => setMobileMenuOpen(false)}
+                aria-hidden="true"
+            />
+
+            {/* Structured Student Sidebar */}
+            <aside className={`sidebar ${mobileMenuOpen ? "open" : ""}`} aria-label="Student navigation">
+                <div className="sidebar-brand">
+                    <div className="sidebar-brand-link">
+                        <div className="brand-logo" aria-hidden="true">
+                            <FlaskConical size={18} />
+                        </div>
+                        <div className="brand-text">
+                            <h1>RecordX</h1>
+                            <span className="brand-tagline">Student Portal</span>
+                        </div>
                     </div>
-                    <div>
-                        <h1 className="student-nav-title">RecordX</h1>
-                        <span className="student-nav-tagline">Laboratory Records</span>
-                    </div>
+                    <button
+                        type="button"
+                        className="sidebar-close-btn"
+                        onClick={() => setMobileMenuOpen(false)}
+                        aria-label="Close navigation menu"
+                    >
+                        <X size={18} />
+                    </button>
                 </div>
 
-                <div className="student-navbar-actions">
-                    <ThemeToggle />
-                    {savedStudentUser && (
-                        <div
-                            style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "6px",
-                                padding: "6px 12px",
-                                borderRadius: "20px",
-                                background: "var(--card-bg, rgba(255, 255, 255, 0.8))",
-                                border: "1px solid var(--border-color, #e2e8f0)",
-                                fontSize: "13px",
-                                fontWeight: "600",
-                                color: "var(--text-primary, #1e293b)"
-                            }}
-                            title={`Logged in as ${savedStudentUser.email || savedStudentUser.studentName}`}
-                        >
-                            <User size={14} style={{ color: "#4f46e5" }} />
-                            <span>{savedStudentUser.studentName || savedStudentUser.registerNumber}</span>
+                <nav className="sidebar-nav">
+                    <div className="nav-section-title">Workspace</div>
+                    <button
+                        type="button"
+                        className={`nav-item ${activeSection === "setup" ? "active" : ""}`}
+                        onClick={() => navigateToSection("setup", "student-setup-section")}
+                    >
+                        <span className="nav-item-main">
+                            <LayoutDashboard size={16} />
+                            <span>Subject &amp; Setup</span>
+                        </span>
+                    </button>
+
+                    <button
+                        type="button"
+                        className={`nav-item ${activeSection === "preview" ? "active" : ""}`}
+                        onClick={() => navigateToSection("preview", "record-preview-section")}
+                        disabled={!generatedRecord}
+                    >
+                        <span className="nav-item-main">
+                            <FileText size={16} />
+                            <span>Record Preview</span>
+                        </span>
+                        {generatedRecord && (
+                            <span className="nav-count">{totalExperiments}</span>
+                        )}
+                    </button>
+
+                    <button
+                        type="button"
+                        className={`nav-item ${activeSection === "declaration" ? "active" : ""}`}
+                        onClick={() => navigateToSection("declaration", "record-declaration-section")}
+                        disabled={!generatedRecord}
+                    >
+                        <span className="nav-item-main">
+                            <ShieldCheck size={16} />
+                            <span>Declaration &amp; PDF</span>
+                        </span>
+                    </button>
+
+                    {/* Active Subject & Match Progress Summary */}
+                    <div className="sidebar-status-box">
+                        <div className="sidebar-status-label">Active Subject</div>
+                        <div className="sidebar-status-title">
+                            {subjectCode ? `${subjectCode}` : "No subject selected"}
                         </div>
-                    )}
+                        <div className="sidebar-status-sub">
+                            {subjectName || "Choose a course to begin"}
+                        </div>
+
+                        {generatedRecord && (
+                            <>
+                                <div className="sidebar-progress-bar" aria-label="Repository matching progress">
+                                    <div
+                                        className="sidebar-progress-fill"
+                                        style={{ width: `${matchPercentage}%` }}
+                                    />
+                                </div>
+                                <div className="sidebar-progress-meta">
+                                    <span>Repo Match</span>
+                                    <span>
+                                        {matchedExperiments}/{totalExperiments} ({matchPercentage}%)
+                                    </span>
+                                </div>
+                            </>
+                        )}
+                    </div>
+                </nav>
+
+                <div className="sidebar-footer">
+                    <div className="user-profile">
+                        <div className="avatar" aria-hidden="true">
+                            {getInitials(displayName)}
+                        </div>
+                        <div className="user-info">
+                            <span className="user-name" title={displayName}>
+                                {displayName}
+                            </span>
+                            <span className="user-role tabular-nums" title={displayReg}>
+                                {displayReg}
+                            </span>
+                        </div>
+                    </div>
+
                     <button
                         type="button"
                         onClick={handleLogout}
-                        className="btn btn-outline"
-                        style={{
-                            padding: "6px 14px",
-                            fontSize: "13px",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "6px",
-                            cursor: "pointer"
-                        }}
-                        title="Sign out of student account"
+                        className="sidebar-logout-btn"
                     >
                         <LogOut size={14} />
                         <span>Sign Out</span>
                     </button>
                 </div>
-            </header>
+            </aside>
 
-            <main className="student-main-content">
-                <div className="student-page-container">
-                    {/* Hero Banner */}
-                    <div className="student-hero">
-                        <div className="student-badge">
-                            <Sparkles size={14} />
-                            <span>Student Record Portal</span>
+            {/* Main Content Area */}
+            <div className="app-main-wrapper">
+                <header className="main-header">
+                    <div className="header-left">
+                        <button
+                            type="button"
+                            className="mobile-menu-btn"
+                            onClick={() => setMobileMenuOpen(true)}
+                            aria-label="Open navigation menu"
+                        >
+                            <Menu size={18} />
+                        </button>
+                        <div className="header-greeting">
+                            <h2>Welcome, {displayName}</h2>
+                            <p>Select a subject, sync GitHub repositories, and export your laboratory record.</p>
                         </div>
-                        <h1 className="student-logo">RecordX</h1>
-                        <p className="student-tagline">Your Lab Record, Simplified.</p>
-                        <p className="student-description">
-                            Automatically match experiments from your GitHub repositories and generate
-                            an official, editable laboratory record ready for academic submission.
-                        </p>
                     </div>
 
-                    <div className="student-content-grid">
-                        {/* Step 1: Configuration Form */}
-                        <div className="student-form-card">
-                            <div className="card-header-gradient">
-                                <FileText size={20} />
-                                <div>
-                                    <h3>Student & Subject Configuration</h3>
-                                    <p style={{ fontSize: "0.8rem", opacity: 0.9, marginTop: "2px" }}>
-                                        Enter your credentials and select your course to generate record
-                                    </p>
-                                </div>
+                    <div className="header-actions">
+                        <ThemeToggle />
+                    </div>
+                </header>
+
+                <main className="app-content">
+                    {/* Compact Status Overview Strip */}
+                    <section className="summary-strip" aria-label="Record status overview">
+                        <div className="summary-item">
+                            <span className="summary-label">
+                                <BookOpen size={13} />
+                                Selected Subject
+                            </span>
+                            <span className="summary-value text-sm-val primary">
+                                {subjectCode || "Not selected"}
+                            </span>
+                        </div>
+
+                        <div className="summary-item">
+                            <span className="summary-label">
+                                <FileText size={13} />
+                                Experiments
+                            </span>
+                            <span className="summary-value">
+                                {generatedRecord ? totalExperiments : "—"}
+                            </span>
+                        </div>
+
+                        <div className="summary-item">
+                            <span className="summary-label">
+                                <CheckCircle2 size={13} />
+                                Repository Match
+                            </span>
+                            <span
+                                className={`summary-value ${
+                                    !generatedRecord
+                                        ? ""
+                                        : unmatchedExperiments === 0
+                                          ? "success"
+                                          : "warning"
+                                }`}
+                            >
+                                {generatedRecord
+                                    ? `${matchedExperiments} / ${totalExperiments}`
+                                    : "Pending sync"}
+                            </span>
+                        </div>
+
+                        <div className="summary-item">
+                            <span className="summary-label">
+                                <ShieldCheck size={13} />
+                                PDF Export
+                            </span>
+                            <span
+                                className={`summary-value text-sm-val ${
+                                    isDeclarationApproved ? "success" : ""
+                                }`}
+                            >
+                                {!generatedRecord
+                                    ? "Not generated"
+                                    : isDeclarationApproved
+                                      ? "Ready to download"
+                                      : "Approval required"}
+                            </span>
+                        </div>
+                    </section>
+
+                    {/* Step 1: Subject & Student Configuration */}
+                    <section id="student-setup-section" className="panel">
+                        <div className="panel-header">
+                            <div className="panel-header-info">
+                                <h3>
+                                    <BookOpen size={17} className="text-primary" />
+                                    <span>Student &amp; Subject Configuration</span>
+                                </h3>
+                                <p>
+                                    Verify your student credentials and choose a subject to match against public GitHub repositories.
+                                </p>
                             </div>
+                            {generatedRecord && (
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={handleReset}
+                                >
+                                    <RefreshCw size={14} />
+                                    <span>New Record</span>
+                                </button>
+                            )}
+                        </div>
 
-                            <form onSubmit={handleGenerateRecord} className="student-form">
-                                {formError && (
-                                    <div className="form-error-banner">
-                                        <AlertCircle size={18} />
-                                        <span>{formError}</span>
+                        <form onSubmit={handleGenerateRecord} className="panel-body" noValidate>
+                            {/* GitHub OAuth Connection Bar */}
+                            <div
+                                className={`github-connect-bar ${githubConnected ? "connected" : ""}`}
+                                aria-label="GitHub account connection"
+                            >
+                                <div className="github-connect-info">
+                                    <div className="github-connect-icon" aria-hidden="true">
+                                        {githubConnected ? (
+                                            <CheckCircle2 size={17} />
+                                        ) : (
+                                            <GitBranch size={17} />
+                                        )}
                                     </div>
-                                )}
-
-                                <div className="form-grid-student">
-                                    <div className="form-group">
-                                        <label htmlFor="regNum">
-                                            <Hash size={14} className="input-icon" /> Register Number *
-                                        </label>
-                                        <input
-                                            id="regNum"
-                                            type="text"
-                                            className="form-control"
-                                            value={registerNumber}
-                                            onChange={(e) => {
-                                                setRegisterNumber(e.target.value);
-                                                setFormError("");
-                                            }}
-                                            placeholder="e.g. 212225240107"
-                                            required
-                                        />
-                                    </div>
-
-                                    <div className="form-group">
-                                        <label htmlFor="stuName">
-                                            <User size={14} className="input-icon" /> Student Name *
-                                        </label>
-                                        <input
-                                            id="stuName"
-                                            type="text"
-                                            className="form-control"
-                                            value={studentName}
-                                            onChange={(e) => {
-                                                setStudentName(e.target.value);
-                                                setFormError("");
-                                            }}
-                                            placeholder="e.g. Prahathieswaran"
-                                            required
-                                        />
-                                    </div>
-
-                                    <div className="form-group">
-                                        <label htmlFor="ghUser">
-                                            <GitBranch size={14} className="input-icon" /> GitHub Username *
-                                        </label>
-                                        <input
-                                            id="ghUser"
-                                            type="text"
-                                            className="form-control"
-                                            value={githubUsername}
-                                            onChange={(e) => {
-                                                setGithubUsername(e.target.value);
-                                                setFormError("");
-                                            }}
-                                            placeholder="e.g. octocat"
-                                            required
-                                        />
-                                        <span className="input-hint">Public repositories will be scanned for experiment matches</span>
-                                    </div>
-
-                                    <div className="form-group span-2">
-                                        <div className="label-with-badge">
-                                            <label>
-                                                <BookOpen size={14} className="input-icon" /> Select Subject from Catalog *
-                                            </label>
-                                            {selectedSubjectId && (
-                                                <span className="badge-selected-subject">
-                                                    ✓ Details Auto-filled
+                                    <div>
+                                        <div className="github-connect-title">
+                                            <span>
+                                                {githubConnected
+                                                    ? `GitHub connected as @${githubUsername}`
+                                                    : "Connect your GitHub account"}
+                                            </span>
+                                            {githubConnected ? (
+                                                <span className="status-badge-success">
+                                                    Verified
+                                                </span>
+                                            ) : (
+                                                <span className="status-badge-warning">
+                                                    Not connected
                                                 </span>
                                             )}
                                         </div>
-                                        <SubjectSelectDropdown
-                                            subjects={subjectList}
-                                            selectedSubjectId={selectedSubjectId}
-                                            isLoading={isLoadingSubjects}
-                                            onSelectSubject={handleSubjectSelect}
-                                        />
-                                        <span className="input-hint">Selecting a subject automatically sets the Subject Code and Subject Name below</span>
-                                    </div>
-
-                                    <div className="form-group">
-                                        <label htmlFor="subCodeInput">Subject Code *</label>
-                                        <input
-                                            id="subCodeInput"
-                                            type="text"
-                                            className="form-control"
-                                            value={subjectCode}
-                                            onChange={(e) => {
-                                                setSubjectCode(e.target.value);
-                                                setFormError("");
-                                            }}
-                                            placeholder="e.g. 19CS404"
-                                            required
-                                        />
-                                    </div>
-
-                                    <div className="form-group">
-                                        <label htmlFor="subNameInput">Subject Name *</label>
-                                        <input
-                                            id="subNameInput"
-                                            type="text"
-                                            className="form-control"
-                                            value={subjectName}
-                                            onChange={(e) => {
-                                                setSubjectName(e.target.value);
-                                                setFormError("");
-                                            }}
-                                            placeholder="e.g. Database Management System"
-                                            required
-                                        />
+                                        <p className="github-connect-desc">
+                                            {githubConnected
+                                                ? `Only public repositories owned by @${githubUsername} are fetched.${
+                                                      githubConnectedAt
+                                                          ? ` Connected ${new Date(githubConnectedAt).toLocaleDateString("en-GB")}.`
+                                                          : ""
+                                                  }`
+                                                : "Authorize read-only access to fetch only your public repositories with higher rate limits."}
+                                        </p>
                                     </div>
                                 </div>
 
-                                <div className="form-submit-row dual-action-row">
-                                    <button
-                                        type="button"
-                                        className="btn btn-outline btn-lg"
-                                        disabled={isGenerating}
-                                        onClick={() => handleGenerateRecord(null, true)}
-                                        title="Fetch the latest public repositories from GitHub and regenerate the record"
-                                    >
-                                        <RefreshCw size={18} />
-                                        <span>Refresh GitHub & Regenerate</span>
-                                    </button>
-
-                                    <button
-                                        type="submit"
-                                        className="btn btn-primary btn-lg btn-generate-sync"
-                                        disabled={isGenerating}
-                                        title="Scan GitHub repositories, match experiments and generate preview"
-                                    >
-                                        {isGenerating ? (
-                                            <>
-                                                <RefreshCw className="animate-spin" size={18} />
-                                                <span>Generating Record...</span>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <Sparkles size={18} />
-                                                <span>Generate & Sync GitHub</span>
-                                            </>
-                                        )}
-                                    </button>
+                                <div className="github-connect-actions">
+                                    {githubConnected ? (
+                                        <>
+                                            <button
+                                                type="button"
+                                                className="btn btn-secondary btn-sm"
+                                                onClick={handleConnectGitHub}
+                                                disabled={isConnectingGitHub || isDisconnectingGitHub}
+                                            >
+                                                <RefreshCw
+                                                    size={14}
+                                                    className={isConnectingGitHub ? "animate-spin" : ""}
+                                                />
+                                                <span>Reconnect</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="btn btn-danger-outline btn-sm"
+                                                onClick={handleDisconnectGitHub}
+                                                disabled={isDisconnectingGitHub || isConnectingGitHub}
+                                            >
+                                                <Unlink size={14} />
+                                                <span>
+                                                    {isDisconnectingGitHub ? "Disconnecting..." : "Disconnect"}
+                                                </span>
+                                            </button>
+                                        </>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            className="btn btn-primary btn-sm"
+                                            onClick={handleConnectGitHub}
+                                            disabled={isConnectingGitHub}
+                                        >
+                                            {isConnectingGitHub ? (
+                                                <>
+                                                    <RefreshCw size={14} className="animate-spin" />
+                                                    <span>Redirecting...</span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Link2 size={14} />
+                                                    <span>Connect GitHub</span>
+                                                </>
+                                            )}
+                                        </button>
+                                    )}
                                 </div>
-                            </form>
-                        </div>
-
-                        {/* Step 2 & 3: Editable Preview and PDF Download */}
-                        {generatedRecord && (
-                            <div id="record-preview-section">
-                                <RecordPreview
-                                    record={generatedRecord}
-                                    setRecord={setGeneratedRecord}
-                                    onDownloadPdf={handleDownloadPdf}
-                                    isDownloadingPdf={isDownloadingPdf}
-                                    onReset={handleReset}
-                                />
                             </div>
-                        )}
-                    </div>
-                </div>
-            </main>
+
+                            {formError && (
+                                <div className="form-error-banner" role="alert">
+                                    <AlertCircle size={16} />
+                                    <span>{formError}</span>
+                                </div>
+                            )}
+
+                            <div className="form-grid-student">
+                                <div className="form-group">
+                                    <label htmlFor="regNum">
+                                        <Hash size={13} className="input-icon" /> Register Number
+                                    </label>
+                                    <input
+                                        id="regNum"
+                                        type="text"
+                                        className="form-control tabular-nums"
+                                        value={registerNumber}
+                                        onChange={(e) => {
+                                            setRegisterNumber(e.target.value);
+                                            setFormError("");
+                                        }}
+                                        placeholder="e.g. 212225240107"
+                                        required
+                                    />
+                                </div>
+
+                                <div className="form-group">
+                                    <label htmlFor="stuName">
+                                        <User size={13} className="input-icon" /> Student Name
+                                    </label>
+                                    <input
+                                        id="stuName"
+                                        type="text"
+                                        className="form-control"
+                                        value={studentName}
+                                        onChange={(e) => {
+                                            setStudentName(e.target.value);
+                                            setFormError("");
+                                        }}
+                                        placeholder="e.g. Alex Kumar"
+                                        required
+                                    />
+                                </div>
+
+                                <div className="form-group">
+                                    <label htmlFor="ghUser">
+                                        <GitBranch size={13} className="input-icon" /> GitHub Username
+                                    </label>
+                                    <input
+                                        id="ghUser"
+                                        type="text"
+                                        className="form-control"
+                                        value={githubUsername}
+                                        onChange={(e) => {
+                                            setGithubUsername(e.target.value);
+                                            setFormError("");
+                                        }}
+                                        placeholder="e.g. octocat"
+                                        readOnly={githubConnected}
+                                        required
+                                    />
+                                    <span className="input-hint">
+                                        {githubConnected
+                                            ? "Locked to your verified GitHub OAuth account. Only public repositories are fetched."
+                                            : "Public repositories on this account will be matched to course experiments."}
+                                    </span>
+                                </div>
+
+                                <div className="form-group">
+                                    <div className="label-with-badge">
+                                        <label>
+                                            <Search size={13} className="input-icon" /> Subject Catalog
+                                        </label>
+                                        {selectedSubjectId && (
+                                            <span className="badge-selected-subject">Auto-filled</span>
+                                        )}
+                                    </div>
+                                    <SubjectSelectDropdown
+                                        subjects={subjectList}
+                                        selectedSubjectId={selectedSubjectId}
+                                        isLoading={isLoadingSubjects}
+                                        onSelectSubject={handleSubjectSelect}
+                                    />
+                                    <span className="input-hint">
+                                        Selecting a catalog entry populates the subject code and title.
+                                    </span>
+                                </div>
+
+                                <div className="form-group">
+                                    <label htmlFor="subCodeInput">Subject Code</label>
+                                    <input
+                                        id="subCodeInput"
+                                        type="text"
+                                        className="form-control"
+                                        value={subjectCode}
+                                        onChange={(e) => {
+                                            setSubjectCode(e.target.value);
+                                            setFormError("");
+                                        }}
+                                        placeholder="e.g. 19CS404"
+                                        required
+                                    />
+                                </div>
+
+                                <div className="form-group">
+                                    <label htmlFor="subNameInput">Subject Name</label>
+                                    <input
+                                        id="subNameInput"
+                                        type="text"
+                                        className="form-control"
+                                        value={subjectName}
+                                        onChange={(e) => {
+                                            setSubjectName(e.target.value);
+                                            setFormError("");
+                                        }}
+                                        placeholder="e.g. Database Management System"
+                                        required
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="form-actions-bar">
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary btn-md"
+                                    disabled={isGenerating}
+                                    onClick={() => handleGenerateRecord(null, true)}
+                                    title="Fetch latest public repositories from GitHub and regenerate"
+                                >
+                                    <RefreshCw size={15} />
+                                    <span>Refresh GitHub &amp; Regenerate</span>
+                                </button>
+
+                                <button
+                                    type="submit"
+                                    className="btn btn-primary btn-md"
+                                    disabled={isGenerating}
+                                >
+                                    {isGenerating ? (
+                                        <>
+                                            <RefreshCw className="animate-spin" size={15} />
+                                            <span>Syncing repositories...</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <GitBranch size={15} />
+                                            <span>Generate &amp; Match Repositories</span>
+                                        </>
+                                    )}
+                                </button>
+                            </div>
+                        </form>
+                    </section>
+
+                    {/* Step 2 & 3: Record Preview, Editable Experiment List & PDF Export */}
+                    {generatedRecord && (
+                        <div id="record-preview-section">
+                            <RecordPreview
+                                record={generatedRecord}
+                                setRecord={setGeneratedRecord}
+                                availableRepositories={availableRepositories}
+                                isLoadingRepositories={isLoadingRepositories}
+                                onRefreshRepositories={githubConnected ? handleRefreshRepositories : null}
+                                githubUsername={githubUsername}
+                                onDownloadPdf={handleDownloadPdf}
+                                isDownloadingPdf={isDownloadingPdf}
+                                onReset={handleReset}
+                            />
+                        </div>
+                    )}
+                </main>
+            </div>
         </div>
     );
 }

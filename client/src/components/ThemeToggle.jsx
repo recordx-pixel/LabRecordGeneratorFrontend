@@ -4,25 +4,22 @@ import { useTheme } from "../context/ThemeContext";
 
 export default function ThemeToggle({ className = "", showLabel = true }) {
     const { theme, toggleTheme } = useTheme();
+    const isDark = theme === "dark";
 
     return (
         <button
             type="button"
             className={`theme-toggle-btn ${className}`}
             onClick={toggleTheme}
-            title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
-            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+            title={`Switch to ${isDark ? "light" : "dark"} mode`}
+            aria-label={`Switch to ${isDark ? "light" : "dark"} mode`}
         >
-            <div className="theme-toggle-icon-wrap">
-                {theme === "dark" ? (
-                    <Sun size={16} className="sun-icon" />
-                ) : (
-                    <Moon size={16} className="moon-icon" />
-                )}
-            </div>
+            <span className="theme-toggle-icon-wrap" aria-hidden="true">
+                {isDark ? <Sun size={15} /> : <Moon size={15} />}
+            </span>
             {showLabel && (
                 <span className="theme-toggle-label">
-                    {theme === "dark" ? "Light Mode" : "Dark Mode"}
+                    {isDark ? "Light" : "Dark"}
                 </span>
             )}
         </button>

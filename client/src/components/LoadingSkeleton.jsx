@@ -2,23 +2,21 @@ import React from "react";
 
 export function SubjectSkeleton() {
     return (
-        <div className="skeleton-card">
-            <div className="skeleton skeleton-title"></div>
-            <div className="skeleton skeleton-text"></div>
-            <div className="skeleton skeleton-badge"></div>
+        <div className="skeleton-row-block" aria-hidden="true">
+            <div className="skeleton skeleton-cell" style={{ width: "84px", height: "22px" }} />
+            <div className="skeleton skeleton-cell" style={{ flex: 1, maxWidth: "280px" }} />
+            <div className="skeleton skeleton-cell" style={{ width: "96px", marginLeft: "auto" }} />
         </div>
     );
 }
 
 export function ExperimentSkeleton() {
     return (
-        <div className="skeleton-card experiment-skeleton">
-            <div className="skeleton-row">
-                <div className="skeleton skeleton-badge"></div>
-                <div className="skeleton skeleton-title"></div>
-            </div>
-            <div className="skeleton skeleton-text short"></div>
-            <div className="skeleton skeleton-button"></div>
+        <div className="skeleton-row-block" aria-hidden="true">
+            <div className="skeleton skeleton-cell" style={{ width: "44px", height: "22px" }} />
+            <div className="skeleton skeleton-cell" style={{ flex: 1, maxWidth: "320px" }} />
+            <div className="skeleton skeleton-cell" style={{ width: "160px" }} />
+            <div className="skeleton skeleton-cell" style={{ width: "72px", marginLeft: "auto" }} />
         </div>
     );
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Plus, Check, X } from "lucide-react";
+import { Plus, Check, X, AlertCircle } from "lucide-react";
 
 export default function ExperimentForm({
     editingExperiment,
@@ -31,16 +31,28 @@ export default function ExperimentForm({
         e.preventDefault();
         setError("");
 
-        if (!experimentNumber || !experimentTitle.trim() || !githubUrl.trim()) {
-            setError("All fields are required.");
+        const num = Number(experimentNumber);
+        const title = experimentTitle.trim();
+        const url = githubUrl.trim();
+
+        if (!experimentNumber || Number.isNaN(num) || num < 1) {
+            setError("Please enter a valid experiment number (1 or greater).");
+            return;
+        }
+        if (!title) {
+            setError("Experiment title is required.");
+            return;
+        }
+        if (!url || !/^https?:\/\//i.test(url)) {
+            setError("Please enter a valid GitHub repository URL starting with https://.");
             return;
         }
 
         try {
             await onSubmit({
-                experimentNumber: Number(experimentNumber),
-                experimentTitle: experimentTitle.trim(),
-                githubUrl: githubUrl.trim()
+                experimentNumber: num,
+                experimentTitle: title,
+                githubUrl: url
             });
 
             if (!isEditing) {
@@ -49,23 +61,34 @@ export default function ExperimentForm({
                 setGithubUrl("");
             }
         } catch (err) {
-            setError(err.message || "Failed to save experiment");
+            setError(err.message || "Failed to save experiment.");
         }
     };
 
     return (
         <div className="experiment-form-card">
             <div className="form-card-header">
-                <h4>{isEditing ? "Edit Experiment" : "Add Experiment"}</h4>
+                <h4>{isEditing ? "Edit Experiment" : "Add New Experiment"}</h4>
                 {onCancel && (
-                    <button className="btn-icon-close" onClick={onCancel} title="Close Form">
+                    <button
+                        type="button"
+                        className="btn-icon-close"
+                        onClick={onCancel}
+                        title="Close form"
+                        aria-label="Close experiment form"
+                    >
                         <X size={16} />
                     </button>
                 )}
             </div>
 
-            <form onSubmit={handleSubmit} className="experiment-form">
-                {error && <div className="form-error">{error}</div>}
+            <form onSubmit={handleSubmit} noValidate>
+                {error && (
+                    <div className="form-error" role="alert" style={{ marginBottom: "1rem" }}>
+                        <AlertCircle size={15} />
+                        <span>{error}</span>
+                    </div>
+                )}
 
                 <div className="form-grid">
                     <div className="form-group">
@@ -74,10 +97,13 @@ export default function ExperimentForm({
                             id="expNum"
                             type="number"
                             min="1"
-                            className="form-control"
+                            className="form-control tabular-nums"
                             value={experimentNumber}
-                            onChange={(e) => setExperimentNumber(e.target.value)}
-                            placeholder="01"
+                            onChange={(e) => {
+                                setExperimentNumber(e.target.value);
+                                if (error) setError("");
+                            }}
+                            placeholder="1"
                             required
                         />
                     </div>
@@ -89,8 +115,11 @@ export default function ExperimentForm({
                             type="text"
                             className="form-control"
                             value={experimentTitle}
-                            onChange={(e) => setExperimentTitle(e.target.value)}
-                            placeholder="ER Diagram"
+                            onChange={(e) => {
+                                setExperimentTitle(e.target.value);
+                                if (error) setError("");
+                            }}
+                            placeholder="e.g. ER Diagram Design"
                             required
                         />
                     </div>
@@ -102,28 +131,36 @@ export default function ExperimentForm({
                             type="url"
                             className="form-control"
                             value={githubUrl}
-                            onChange={(e) => setGithubUrl(e.target.value)}
-                            placeholder="https://github.com/username/repository-name"
+                            onChange={(e) => {
+                                setGithubUrl(e.target.value);
+                                if (error) setError("");
+                            }}
+                            placeholder="https://github.com/organization/repository-name"
                             required
                         />
                     </div>
                 </div>
 
                 <div className="form-actions">
-                    <button type="submit" className="btn btn-primary" disabled={isLoading}>
-                        {isEditing ? <Check size={16} /> : <Plus size={16} />}
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={isLoading}>
+                        {isEditing ? <Check size={15} /> : <Plus size={15} />}
                         <span>
                             {isLoading
                                 ? isEditing
-                                    ? "Updating..."
+                                    ? "Saving..."
                                     : "Adding..."
                                 : isEditing
-                                ? "Update Experiment"
-                                : "Add Experiment"}
+                                  ? "Save Changes"
+                                  : "Add Experiment"}
                         </span>
                     </button>
                     {onCancel && (
-                        <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={isLoading}>
+                        <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={onCancel}
+                            disabled={isLoading}
+                        >
                             Cancel
                         </button>
                     )}

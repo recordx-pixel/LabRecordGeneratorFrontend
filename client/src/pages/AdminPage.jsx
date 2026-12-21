@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { BookOpen, FlaskConical, Link2 } from "lucide-react";
 import Sidebar from "../components/Sidebar";
 import Header from "../components/Header";
 import SubjectList from "../components/SubjectList";
@@ -10,14 +11,19 @@ import * as api from "../services/api";
 
 export default function AdminPage() {
     const [activeTab, setActiveTab] = useState("subjects");
+    const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
     const [subjects, setSubjects] = useState([]);
     const [selectedSubject, setSelectedSubject] = useState(null);
     const [experiments, setExperiments] = useState([]);
 
     const [loadingSubjects, setLoadingSubjects] = useState(false);
     const [loadingExperiments, setLoadingExperiments] = useState(false);
-    const [isAddingSubject, setIsAddingSubject] = useState(false);
+    const [isSavingSubject, setIsSavingSubject] = useState(false);
+
     const [showSubjectModal, setShowSubjectModal] = useState(false);
+    const [editingSubject, setEditingSubject] = useState(null);
+    const [deletingSubject, setDeletingSubject] = useState(null);
 
     const [editingExperiment, setEditingExperiment] = useState(null);
     const [deletingExperiment, setDeletingExperiment] = useState(null);
@@ -32,38 +38,50 @@ export default function AdminPage() {
         }, 4000);
     };
 
-    const fetchSubjects = async () => {
-        try {
-            setLoadingSubjects(true);
-            const data = await api.getSubjects();
-            setSubjects(data || []);
-            if (data && data.length > 0 && !selectedSubject) {
-                setSelectedSubject(data[0]);
-                loadExperiments(data[0]._id);
-            }
-        } catch (error) {
-            console.error("Failed to fetch subjects:", error);
-            showToast("error", error.message || "Failed to load subjects");
-        } finally {
-            setLoadingSubjects(false);
-        }
-    };
-
     const loadExperiments = async (subjectId) => {
+        if (!subjectId) {
+            setExperiments([]);
+            return;
+        }
         try {
             setLoadingExperiments(true);
             const data = await api.getExperiments(subjectId);
             setExperiments(data || []);
         } catch (error) {
             console.error(error);
-            showToast("error", error.message || "Failed to load experiments");
+            showToast("error", error.message || "Failed to load experiments.");
         } finally {
             setLoadingExperiments(false);
         }
     };
 
+    const fetchSubjects = async (preferredSubjectId = null) => {
+        try {
+            setLoadingSubjects(true);
+            const data = (await api.getSubjects()) || [];
+            setSubjects(data);
+
+            const targetId = preferredSubjectId || selectedSubject?._id;
+            const nextSelected =
+                data.find((s) => s._id === targetId) || (data.length > 0 ? data[0] : null);
+
+            setSelectedSubject(nextSelected);
+            if (nextSelected?._id) {
+                await loadExperiments(nextSelected._id);
+            } else {
+                setExperiments([]);
+            }
+        } catch (error) {
+            console.error("Failed to fetch subjects:", error);
+            showToast("error", error.message || "Failed to load subjects.");
+        } finally {
+            setLoadingSubjects(false);
+        }
+    };
+
     useEffect(() => {
         fetchSubjects();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const handleSelectSubject = (subject) => {
@@ -74,18 +92,52 @@ export default function AdminPage() {
         }
     };
 
-    const handleAddSubjectSubmit = async (subjectData) => {
+    const handleOpenAddSubject = () => {
+        setEditingSubject(null);
+        setShowSubjectModal(true);
+    };
+
+    const handleOpenEditSubject = (subject) => {
+        setEditingSubject(subject);
+        setShowSubjectModal(true);
+    };
+
+    const handleSubjectModalSubmit = async (subjectData) => {
         try {
-            setIsAddingSubject(true);
-            await api.createSubject(subjectData);
-            showToast("success", "Subject created successfully");
-            await fetchSubjects();
+            setIsSavingSubject(true);
+            if (editingSubject?._id) {
+                const updated = await api.updateSubject(editingSubject._id, subjectData);
+                showToast("success", "Subject updated successfully.");
+                await fetchSubjects(updated?._id || editingSubject._id);
+            } else {
+                const created = await api.createSubject(subjectData);
+                showToast("success", "Subject created successfully.");
+                await fetchSubjects(created?._id);
+            }
+            setEditingSubject(null);
         } catch (error) {
             console.error(error);
-            showToast("error", error.message || "Failed to create subject");
+            showToast("error", error.message || "Failed to save subject.");
             throw error;
         } finally {
-            setIsAddingSubject(false);
+            setIsSavingSubject(false);
+        }
+    };
+
+    const handleDeleteSubjectConfirm = async () => {
+        if (!deletingSubject?._id) return;
+        try {
+            setIsDeleting(true);
+            await api.deleteSubject(deletingSubject._id);
+            showToast("success", "Subject deleted successfully.");
+            const removedId = deletingSubject._id;
+            setDeletingSubject(null);
+            await fetchSubjects(selectedSubject?._id === removedId ? null : selectedSubject?._id);
+        } catch (error) {
+            console.error(error);
+            showToast("error", error.message || "Failed to delete subject.");
+        } finally {
+            setIsDeleting(false);
         }
     };
 
@@ -93,11 +145,11 @@ export default function AdminPage() {
         if (!selectedSubject) return;
         try {
             await api.createExperiment(selectedSubject._id, experimentData);
-            showToast("success", "Experiment created successfully");
+            showToast("success", "Experiment added successfully.");
             await loadExperiments(selectedSubject._id);
         } catch (error) {
             console.error(error);
-            showToast("error", error.message || "Failed to create experiment");
+            showToast("error", error.message || "Failed to create experiment.");
             throw error;
         }
     };
@@ -106,88 +158,158 @@ export default function AdminPage() {
         if (!selectedSubject) return;
         try {
             await api.updateExperiment(experimentId, experimentData);
-            showToast("success", "Experiment updated successfully");
+            showToast("success", "Experiment updated successfully.");
             await loadExperiments(selectedSubject._id);
         } catch (error) {
             console.error(error);
-            showToast("error", error.message || "Failed to update experiment");
+            showToast("error", error.message || "Failed to update experiment.");
             throw error;
         }
     };
 
-    const handleDeleteConfirm = async () => {
+    const handleDeleteExperimentConfirm = async () => {
         if (!deletingExperiment || !selectedSubject) return;
         try {
             setIsDeleting(true);
             await api.deleteExperiment(deletingExperiment._id);
-            showToast("success", "Experiment deleted successfully");
+            showToast("success", "Experiment deleted successfully.");
             setDeletingExperiment(null);
             await loadExperiments(selectedSubject._id);
         } catch (error) {
             console.error(error);
-            showToast("error", error.message || "Failed to delete experiment");
+            showToast("error", error.message || "Failed to delete experiment.");
         } finally {
             setIsDeleting(false);
         }
     };
 
+    const linkedRepoCount = experiments.filter((e) => Boolean(e.githubUrl?.trim())).length;
+
     return (
         <div className="app-container">
-            <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
+            <Sidebar
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+                subjectCount={subjects.length}
+                experimentCount={experiments.length}
+                isOpen={mobileMenuOpen}
+                onClose={() => setMobileMenuOpen(false)}
+            />
 
             <div className="app-main-wrapper">
-                <Header />
+                <Header
+                    title={activeTab === "subjects" ? "Subjects Catalog" : "Experiments Manager"}
+                    subtitle="Manage course subjects, experiment entries, and GitHub reference links."
+                    onOpenMenu={() => setMobileMenuOpen(true)}
+                />
 
                 <main className="app-content">
-                    <div className="admin-page-container">
-                        {toast.message && (
-                            <Toast
-                                type={toast.type}
-                                message={toast.message}
-                                onClose={() => setToast({ type: "", message: "" })}
-                            />
-                        )}
+                    {toast.message && (
+                        <Toast
+                            type={toast.type}
+                            message={toast.message}
+                            onClose={() => setToast({ type: "", message: "" })}
+                        />
+                    )}
 
-                        <div className="admin-layout-grid">
-                            <div className="admin-sidebar-col">
-                                <SubjectList
-                                    subjects={subjects}
-                                    selectedSubject={selectedSubject}
-                                    onSelectSubject={handleSelectSubject}
-                                    onOpenAddSubject={() => setShowSubjectModal(true)}
-                                    isLoading={loadingSubjects}
-                                />
-                            </div>
-
-                            <div className="admin-main-col">
-                                <ExperimentList
-                                    selectedSubject={selectedSubject}
-                                    experiments={experiments}
-                                    isLoading={loadingExperiments}
-                                    onAddExperiment={handleAddExperimentSubmit}
-                                    onUpdateExperiment={handleUpdateExperimentSubmit}
-                                    onDeleteExperiment={(exp) => setDeletingExperiment(exp)}
-                                    editingExperiment={editingExperiment}
-                                    setEditingExperiment={setEditingExperiment}
-                                />
-                            </div>
+                    {/* Compact Overview Metrics */}
+                    <section className="summary-strip" aria-label="Catalog summary">
+                        <div className="summary-item">
+                            <span className="summary-label">
+                                <BookOpen size={13} />
+                                Total Subjects
+                            </span>
+                            <span className="summary-value">{subjects.length}</span>
                         </div>
+                        <div className="summary-item">
+                            <span className="summary-label">
+                                <BookOpen size={13} />
+                                Active Subject
+                            </span>
+                            <span className="summary-value text-sm-val primary">
+                                {selectedSubject?.subjectCode || "None"}
+                            </span>
+                        </div>
+                        <div className="summary-item">
+                            <span className="summary-label">
+                                <FlaskConical size={13} />
+                                Experiments
+                            </span>
+                            <span className="summary-value">{experiments.length}</span>
+                        </div>
+                        <div className="summary-item">
+                            <span className="summary-label">
+                                <Link2 size={13} />
+                                Repositories Linked
+                            </span>
+                            <span className="summary-value success">
+                                {linkedRepoCount} / {experiments.length}
+                            </span>
+                        </div>
+                    </section>
 
-                        <SubjectFormModal
-                            isOpen={showSubjectModal}
-                            onClose={() => setShowSubjectModal(false)}
-                            onSubmit={handleAddSubjectSubmit}
-                            isLoading={isAddingSubject}
+                    {activeTab === "subjects" ? (
+                        <SubjectList
+                            subjects={subjects}
+                            selectedSubject={selectedSubject}
+                            onSelectSubject={handleSelectSubject}
+                            onOpenAddSubject={handleOpenAddSubject}
+                            onEditSubject={handleOpenEditSubject}
+                            onDeleteSubject={(subject) => setDeletingSubject(subject)}
+                            onManageExperiments={() => setActiveTab("experiments")}
+                            isLoading={loadingSubjects}
                         />
+                    ) : (
+                        <ExperimentList
+                            subjects={subjects}
+                            selectedSubject={selectedSubject}
+                            onSelectSubject={handleSelectSubject}
+                            experiments={experiments}
+                            isLoading={loadingExperiments}
+                            onAddExperiment={handleAddExperimentSubmit}
+                            onUpdateExperiment={handleUpdateExperimentSubmit}
+                            onDeleteExperiment={(exp) => setDeletingExperiment(exp)}
+                            editingExperiment={editingExperiment}
+                            setEditingExperiment={setEditingExperiment}
+                        />
+                    )}
 
-                        <DeleteConfirmation
-                            isOpen={Boolean(deletingExperiment)}
-                            experimentTitle={deletingExperiment?.experimentTitle}
-                            onConfirm={handleDeleteConfirm}
-                            onCancel={() => setDeletingExperiment(null)}
-                            isDeleting={isDeleting}
-                        />
-                    </div>
+                    <SubjectFormModal
+                        isOpen={showSubjectModal}
+                        initialData={editingSubject}
+                        onClose={() => {
+                            setShowSubjectModal(false);
+                            setEditingSubject(null);
+                        }}
+                        onSubmit={handleSubjectModalSubmit}
+                        isLoading={isSavingSubject}
+                    />
+
+                    <DeleteConfirmation
+                        isOpen={Boolean(deletingSubject)}
+                        title="Delete Subject"
+                        itemName={
+                            deletingSubject
+                                ? `${deletingSubject.subjectCode} — ${deletingSubject.subjectName}`
+                                : ""
+                        }
+                        description="Removing this subject may affect its associated experiments. This action cannot be undone."
+                        confirmLabel="Delete Subject"
+                        onConfirm={handleDeleteSubjectConfirm}
+                        onCancel={() => setDeletingSubject(null)}
+                        isDeleting={isDeleting}
+                    />
+
+                    <DeleteConfirmation
+                        isOpen={Boolean(deletingExperiment)}
+                        title="Delete Experiment"
+                        experimentTitle={deletingExperiment?.experimentTitle}
+                        description="This experiment entry will be permanently deleted. This action cannot be undone."
+                        confirmLabel="Delete Experiment"
+                        onConfirm={handleDeleteExperimentConfirm}
+                        onCancel={() => setDeletingExperiment(null)}
+                        isDeleting={isDeleting}
+                    />
                 </main>
             </div>
         </div>

@@ -52,7 +52,7 @@ export default function DatePicker({
     const inputRef = useRef(null);
     const isoValue = toIsoDate(value);
 
-    const handleOpenPicker = (e) => {
+    const handleOpenPicker = () => {
         if (disabled) return;
         if (inputRef.current) {
             if (typeof inputRef.current.showPicker === "function") {

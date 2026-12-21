@@ -1,15 +1,11 @@
-import React from "react";
+import React, { useEffect } from "react";
 import {
     X,
     ExternalLink,
     Download,
     FileText,
     CheckCircle2,
-    RefreshCw,
-    Maximize2,
-    BookOpen,
-    User,
-    Check
+    RefreshCw
 } from "lucide-react";
 
 export default function PdfPreviewModal({
@@ -17,55 +13,56 @@ export default function PdfPreviewModal({
     onClose,
     pdfBlobUrl,
     record,
-    filename = "RecordX-Record.pdf",
     onDownload,
     isLoading = false
 }) {
+    useEffect(() => {
+        if (!isOpen) return;
+        const onKeyDown = (e) => {
+            if (e.key === "Escape") onClose();
+        };
+        document.addEventListener("keydown", onKeyDown);
+        return () => document.removeEventListener("keydown", onKeyDown);
+    }, [isOpen, onClose]);
+
     if (!isOpen) return null;
 
-    const handleOpenInNewWindow = (e) => {
-        if (e) e.preventDefault();
+    const handleOpenInNewWindow = () => {
         if (pdfBlobUrl) {
             window.open(pdfBlobUrl, "_blank", "noopener,noreferrer");
         }
     };
 
     return (
-        <div className="pdf-modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
+        <div
+            className="pdf-modal-backdrop"
+            onClick={onClose}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pdf-modal-title"
+        >
             <div className="pdf-modal-container" onClick={(e) => e.stopPropagation()}>
-                {/* Modal Top Bar */}
                 <div className="pdf-modal-header">
                     <div className="pdf-modal-header-left">
-                        <div className="pdf-icon-badge">
-                            <FileText size={20} />
+                        <div className="pdf-icon-badge" aria-hidden="true">
+                            <FileText size={18} />
                         </div>
                         <div>
-                            <div className="pdf-modal-title-row">
-                                <h3>Official Laboratory Record — Browser Preview</h3>
-                                <span className="pdf-preview-live-tag">
-                                    <span className="live-dot"></span> Live PDF Preview
-                                </span>
-                            </div>
+                            <h3 id="pdf-modal-title">Laboratory Record PDF Preview</h3>
                             <div className="pdf-modal-meta-chips">
                                 {record?.subject?.subjectCode && (
-                                    <span className="pdf-meta-chip code">
-                                        <BookOpen size={11} />
-                                        {record.subject.subjectCode}
-                                    </span>
+                                    <span className="pdf-meta-chip">{record.subject.subjectCode}</span>
                                 )}
                                 {record?.student?.registerNumber && (
-                                    <span className="pdf-meta-chip">
-                                        Reg: {record.student.registerNumber}
+                                    <span className="pdf-meta-chip tabular-nums">
+                                        {record.student.registerNumber}
                                     </span>
                                 )}
                                 {record?.student?.studentName && (
-                                    <span className="pdf-meta-chip">
-                                        <User size={11} />
-                                        {record.student.studentName}
-                                    </span>
+                                    <span className="pdf-meta-chip">{record.student.studentName}</span>
                                 )}
-                                <span className="pdf-meta-chip count">
-                                    {record?.experiments?.length || 0} Experiments
+                                <span className="pdf-meta-chip tabular-nums">
+                                    {record?.experiments?.length || 0} experiments
                                 </span>
                             </div>
                         </div>
@@ -75,19 +72,18 @@ export default function PdfPreviewModal({
                         <button
                             type="button"
                             onClick={handleOpenInNewWindow}
-                            className="btn btn-outline btn-sm btn-open-tab"
-                            title="Open this PDF in a separate full browser window or tab"
+                            className="btn btn-secondary btn-sm"
+                            disabled={!pdfBlobUrl}
                         >
                             <ExternalLink size={14} />
-                            <span>Open in New Window</span>
+                            <span>Open tab</span>
                         </button>
 
                         {onDownload && (
                             <button
                                 type="button"
-                                className="btn btn-primary btn-sm btn-modal-download"
+                                className="btn btn-primary btn-sm"
                                 onClick={onDownload}
-                                title="Download the finalized PDF to your computer"
                             >
                                 <Download size={14} />
                                 <span>Download PDF</span>
@@ -96,9 +92,8 @@ export default function PdfPreviewModal({
 
                         <button
                             type="button"
-                            className="btn-modal-close"
+                            className="modal-close"
                             onClick={onClose}
-                            title="Close preview"
                             aria-label="Close PDF preview"
                         >
                             <X size={18} />
@@ -106,12 +101,11 @@ export default function PdfPreviewModal({
                     </div>
                 </div>
 
-                {/* PDF Viewer Frame */}
                 <div className="pdf-modal-body">
                     {isLoading ? (
                         <div className="pdf-modal-loading">
-                            <RefreshCw className="animate-spin text-primary" size={36} />
-                            <p>Generating high-fidelity PDF preview in browser...</p>
+                            <RefreshCw className="animate-spin" size={28} />
+                            <p>Preparing PDF preview...</p>
                         </div>
                     ) : pdfBlobUrl ? (
                         <iframe
@@ -126,26 +120,14 @@ export default function PdfPreviewModal({
                     )}
                 </div>
 
-                {/* Modal Footer */}
                 <div className="pdf-modal-footer">
                     <div className="pdf-footer-note">
-                        <CheckCircle2 size={15} className="text-success" />
-                        <span>
-                            Official academic format with college banner, indexed experiments, QR codes, and student declaration.
-                        </span>
+                        <CheckCircle2 size={14} className="text-success" />
+                        <span>Formatted with institutional header, experiment index, and declaration.</span>
                     </div>
                     <div className="pdf-footer-actions">
-                        <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={handleOpenInNewWindow}
-                            title="Open in a separate browser tab"
-                        >
-                            <ExternalLink size={13} />
-                            <span>Full Window</span>
-                        </button>
-                        <button type="button" className="btn btn-primary btn-sm" onClick={onClose}>
-                            Close Preview
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
+                            Close
                         </button>
                     </div>
                 </div>

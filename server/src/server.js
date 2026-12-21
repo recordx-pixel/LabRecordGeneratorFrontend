@@ -12,6 +12,7 @@ const experimentRoutes = require("./routes/experimentRoutes");
 const recordRoutes = require("./routes/recordRoutes");
 const authRoutes = require("./routes/authRoutes");
 const studentAuthRoutes = require("./routes/studentAuthRoutes");
+const githubRoutes = require("./routes/githubRoutes");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -51,6 +52,7 @@ app.get("/api/database-test", (req, res) => {
 // API routes
 app.use("/api/auth", authRoutes);
 app.use("/api/auth/student", studentAuthRoutes);
+app.use("/api/github", githubRoutes);
 app.use("/api/records", recordRoutes);
 app.use("/api/students", studentRoutes);
 app.use("/api/subjects", subjectRoutes);

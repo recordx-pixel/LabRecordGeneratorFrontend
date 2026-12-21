@@ -324,6 +324,8 @@ const studentLogin = async (req, res) => {
                 registerNumber: student.registerNumber,
                 studentName: student.studentName,
                 githubUsername: student.githubUsername,
+                githubConnected: Boolean(student.githubConnected),
+                githubConnectedAt: student.githubConnectedAt || null,
                 email: student.email
             }
         });

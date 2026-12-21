@@ -159,44 +159,103 @@ export const deleteExperiment = async (experimentId) => {
 };
 
 
-export const generateRecord = async (recordPayload) => {
+const getStudentHeaders = (includeJson = false) => {
     const token = localStorage.getItem("recordx_student_token");
 
     if (!token) {
         throw new Error("Student login required. Please sign in again.");
     }
 
+    const headers = {
+        Authorization: `Bearer ${token}`
+    };
+
+    if (includeJson) {
+        headers["Content-Type"] = "application/json";
+    }
+
+    return headers;
+};
+
+export const getGitHubConnectUrl = async () => {
+    const response = await fetch(`${BASE_URL}/github/connect`, {
+        headers: getStudentHeaders()
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success || !data.authorizationUrl) {
+        throw new Error(data.message || "Failed to start GitHub connection");
+    }
+
+    return data.authorizationUrl;
+};
+
+export const getGitHubStatus = async () => {
+    const response = await fetch(`${BASE_URL}/github/status`, {
+        headers: getStudentHeaders()
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to fetch GitHub status");
+    }
+
+    return data.github;
+};
+
+export const getGitHubRepositories = async (forceRefresh = false) => {
+    const query = forceRefresh ? "?forceRefresh=true" : "";
+    const response = await fetch(`${BASE_URL}/github/repos${query}`, {
+        headers: getStudentHeaders()
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to fetch GitHub repositories");
+    }
+
+    return data;
+};
+
+export const disconnectGitHub = async () => {
+    const response = await fetch(`${BASE_URL}/github/disconnect`, {
+        method: "POST",
+        headers: getStudentHeaders()
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to disconnect GitHub account");
+    }
+
+    return data;
+};
+
+export const generateRecord = async (recordPayload) => {
     const response = await fetch(`${BASE_URL}/records/generate`, {
         method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`
-        },
+        headers: getStudentHeaders(true),
         body: JSON.stringify(recordPayload)
     });
 
     const data = await response.json();
 
     if (!response.ok || !data.success) {
-        throw new Error(data.message || "Failed to generate record");
+        const error = new Error(data.message || "Failed to generate record");
+        error.status = response.status;
+        throw error;
     }
 
-    return data.record;
+    return {
+        record: data.record,
+        repositories: Array.isArray(data.repositories) ? data.repositories : []
+    };
 };
 
 export const generateRecordPdf = async (recordData) => {
-    const token = localStorage.getItem("recordx_student_token");
-
-    if (!token) {
-        throw new Error("Student login required. Please sign in again.");
-    }
-
     const response = await fetch(`${BASE_URL}/records/pdf`, {
         method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`
-        },
+        headers: getStudentHeaders(true),
         body: JSON.stringify(recordData)
     });
 

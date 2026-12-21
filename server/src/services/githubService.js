@@ -1,20 +1,72 @@
-
 const axios = require("axios");
+const crypto = require("crypto");
 
 const CACHE_TTL = 10 * 60 * 1000; // 10 minutes
 const repositoryCache = new Map();
 
+const getEncryptionKey = () => {
+    const secret = process.env.GITHUB_TOKEN_ENCRYPTION_KEY || process.env.JWT_SECRET;
+    if (!secret) {
+        throw new Error("Token encryption secret is not configured");
+    }
+    return crypto.createHash("sha256").update(secret).digest();
+};
+
+const encryptToken = (plainToken) => {
+    if (!plainToken) return undefined;
+    const key = getEncryptionKey();
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+    const encrypted = Buffer.concat([
+        cipher.update(plainToken, "utf8"),
+        cipher.final()
+    ]);
+    const authTag = cipher.getAuthTag();
+    return `${iv.toString("hex")}:${authTag.toString("hex")}:${encrypted.toString("hex")}`;
+};
+
+const decryptToken = (storedToken) => {
+    if (!storedToken) return null;
+    const parts = storedToken.split(":");
+    if (parts.length !== 3) return null;
+
+    try {
+        const key = getEncryptionKey();
+        const iv = Buffer.from(parts[0], "hex");
+        const authTag = Buffer.from(parts[1], "hex");
+        const encrypted = Buffer.from(parts[2], "hex");
+        const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+        decipher.setAuthTag(authTag);
+        const decrypted = Buffer.concat([
+            decipher.update(encrypted),
+            decipher.final()
+        ]);
+        return decrypted.toString("utf8");
+    } catch {
+        return null;
+    }
+};
+
+const clearUserRepositoryCache = (githubUsername) => {
+    if (!githubUsername) return;
+    const username = githubUsername.trim().toLowerCase();
+    repositoryCache.delete(`${username}:oauth`);
+    repositoryCache.delete(`${username}:public`);
+};
+
 const getUserRepositories = async (
     githubUsername,
-    { forceRefresh = false } = {}
+    { forceRefresh = false, accessToken = null } = {}
 ) => {
-    const username = githubUsername.trim().toLowerCase();
+    const username = (githubUsername || "").trim().toLowerCase();
 
     if (!username) {
         throw new Error("GitHub username is required");
     }
 
-    const cachedEntry = repositoryCache.get(username);
+    const useOAuth = Boolean(accessToken);
+    const cacheKey = `${username}:${useOAuth ? "oauth" : "public"}`;
+    const cachedEntry = repositoryCache.get(cacheKey);
 
     // Return cached repositories if they have not expired.
     if (
@@ -22,39 +74,64 @@ const getUserRepositories = async (
         cachedEntry &&
         Date.now() < cachedEntry.expiresAt
     ) {
-        console.log(`Repository cache HIT: ${username}`);
+        console.log(`Repository cache HIT: ${cacheKey}`);
         return cachedEntry.repositories;
     }
 
-    console.log(`Repository cache MISS: ${username}`);
+    console.log(`Repository cache MISS: ${cacheKey}`);
 
     try {
         const repositories = [];
         let page = 1;
         const perPage = 100;
 
-        while (true) {
-            const response = await axios.get(
-                `https://api.github.com/users/${encodeURIComponent(username)}/repos`,
-                {
-                    params: {
-                        per_page: perPage,
-                        page,
-                        type: "owner",
-                        sort: "full_name"
-                    },
-                    headers: {
-                        Accept: "application/vnd.github+json"
-                    }
-                }
-            );
+        const endpoint = useOAuth
+            ? "https://api.github.com/user/repos"
+            : `https://api.github.com/users/${encodeURIComponent(username)}/repos`;
 
-            const pageRepositories = response.data;
+        const headers = {
+            Accept: "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28"
+        };
+
+        if (useOAuth) {
+            headers.Authorization = `Bearer ${accessToken}`;
+        }
+
+        while (true) {
+            const params = useOAuth
+                ? {
+                      per_page: perPage,
+                      page,
+                      visibility: "public",
+                      affiliation: "owner",
+                      sort: "full_name"
+                  }
+                : {
+                      per_page: perPage,
+                      page,
+                      type: "owner",
+                      sort: "full_name"
+                  };
+
+            const response = await axios.get(endpoint, {
+                params,
+                headers
+            });
+
+            const pageRepositories = Array.isArray(response.data) ? response.data : [];
+
+            // Defense-in-depth: strictly include ONLY public repositories.
+            const publicRepos = pageRepositories.filter((repo) => repo && repo.private === false);
 
             repositories.push(
-                ...pageRepositories.map((repo) => ({
+                ...publicRepos.map((repo) => ({
                     name: repo.name,
-                    htmlUrl: repo.html_url
+                    fullName: repo.full_name,
+                    htmlUrl: repo.html_url,
+                    description: repo.description || "",
+                    language: repo.language || null,
+                    updatedAt: repo.updated_at || null
                 }))
             );
 
@@ -66,17 +143,26 @@ const getUserRepositories = async (
         }
 
         // Cache only after every page has been fetched successfully.
-        repositoryCache.set(username, {
+        repositoryCache.set(cacheKey, {
             repositories,
             expiresAt: Date.now() + CACHE_TTL
         });
 
         console.log(
-            `Cached ${repositories.length} repositories for ${username}`
+            `Cached ${repositories.length} public repositories for ${cacheKey}`
         );
 
         return repositories;
     } catch (error) {
+        if (error.response?.status === 401 && useOAuth) {
+            const authError = new Error(
+                "Your GitHub connection has expired or been revoked. Please reconnect GitHub."
+            );
+            authError.code = "GITHUB_TOKEN_INVALID";
+            authError.statusCode = 401;
+            throw authError;
+        }
+
         if (error.response?.status === 404) {
             throw new Error("GitHub user not found");
         }
@@ -100,5 +186,8 @@ const getUserRepositories = async (
 };
 
 module.exports = {
-    getUserRepositories
+    getUserRepositories,
+    clearUserRepositoryCache,
+    encryptToken,
+    decryptToken
 };
