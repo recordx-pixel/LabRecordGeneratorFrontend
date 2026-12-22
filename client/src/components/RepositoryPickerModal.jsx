@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
     Search,
     X,
@@ -8,6 +8,7 @@ import {
     RefreshCw,
     FolderGit2
 } from "lucide-react";
+import useDialogFocus from "../utils/useDialogFocus";
 
 function scoreRepoMatch(repo, experiment) {
     if (!experiment) return 0;
@@ -42,15 +43,11 @@ export default function RepositoryPickerModal({
     githubUsername = ""
 }) {
     const [searchQuery, setSearchQuery] = useState("");
-
-    useEffect(() => {
-        if (!isOpen) return;
-        const onKeyDown = (e) => {
-            if (e.key === "Escape") onClose();
-        };
-        document.addEventListener("keydown", onKeyDown);
-        return () => document.removeEventListener("keydown", onKeyDown);
-    }, [isOpen, onClose]);
+    const handleClose = () => {
+        setSearchQuery("");
+        onClose();
+    };
+    const dialogRef = useDialogFocus(isOpen, handleClose);
 
     const rankedRepositories = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
@@ -83,11 +80,6 @@ export default function RepositoryPickerModal({
         onClose();
     };
 
-    const handleClose = () => {
-        setSearchQuery("");
-        onClose();
-    };
-
     return (
         <div
             className="modal-backdrop"
@@ -97,6 +89,8 @@ export default function RepositoryPickerModal({
             aria-labelledby="repo-picker-title"
         >
             <div
+                ref={dialogRef}
+                tabIndex={-1}
                 className="modal-content repo-picker-modal"
                 onClick={(e) => e.stopPropagation()}
             >
@@ -125,7 +119,7 @@ export default function RepositoryPickerModal({
                 </div>
 
                 <div className="repo-picker-toolbar">
-                    <div className="search-input-wrap" style={{ maxWidth: "none" }}>
+                    <div className="search-input-wrap search-input-full">
                         <Search size={14} className="search-icon" aria-hidden="true" />
                         <input
                             type="text"
@@ -133,7 +127,7 @@ export default function RepositoryPickerModal({
                             onChange={(e) => setSearchQuery(e.target.value)}
                             placeholder="Search public repositories by name, description, or language..."
                             aria-label="Search repositories"
-                            autoFocus
+                            data-autofocus
                         />
                         {searchQuery && (
                             <button
@@ -243,8 +237,8 @@ export default function RepositoryPickerModal({
                     )}
                 </div>
 
-                <div className="modal-footer" style={{ justifyContent: "space-between", alignItems: "center" }}>
-                    <span className="text-muted tabular-nums" style={{ fontSize: "var(--text-xs)" }}>
+                <div className="modal-footer modal-footer-split">
+                    <span className="text-muted tabular-nums meta-text-xs">
                         {rankedRepositories.length} of {repositories.length} public repositories
                     </span>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={handleClose}>

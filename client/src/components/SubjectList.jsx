@@ -61,7 +61,7 @@ export default function SubjectList({
                         </button>
                     )}
                 </div>
-                <span className="text-muted tabular-nums" style={{ fontSize: "var(--text-xs)" }}>
+                <span className="text-muted tabular-nums meta-text-xs">
                     {filteredSubjects.length} of {subjects.length} subjects
                 </span>
             </div>
@@ -89,13 +89,13 @@ export default function SubjectList({
                     />
                 ) : (
                     <div className="table-responsive">
-                        <table className="data-table">
+                        <table className="data-table data-table-responsive">
                             <thead>
                                 <tr>
-                                    <th style={{ width: "140px" }}>Code</th>
+                                    <th className="col-w-code">Code</th>
                                     <th>Subject Name</th>
-                                    <th style={{ width: "140px" }}>Status</th>
-                                    <th className="col-right" style={{ width: "220px" }}>
+                                    <th className="col-w-status">Status</th>
+                                    <th className="col-right col-w-actions-lg">
                                         Actions
                                     </th>
                                 </tr>
@@ -106,17 +106,16 @@ export default function SubjectList({
                                     return (
                                         <tr
                                             key={subject._id}
-                                            className={isSelected ? "row-selected" : ""}
+                                            className={`table-row-clickable ${isSelected ? "row-selected" : ""}`}
                                             onClick={() => onSelectSubject(subject)}
-                                            style={{ cursor: "pointer" }}
                                         >
-                                            <td>
+                                            <td data-label="Code">
                                                 <span className="badge-code">{subject.subjectCode}</span>
                                             </td>
-                                            <td>
+                                            <td data-label="Subject">
                                                 <div className="table-cell-title">{subject.subjectName}</div>
                                             </td>
-                                            <td>
+                                            <td data-label="Status">
                                                 {isSelected ? (
                                                     <span className="badge badge-primary">Active</span>
                                                 ) : (
@@ -124,6 +123,7 @@ export default function SubjectList({
                                                 )}
                                             </td>
                                             <td
+                                                data-label="Actions"
                                                 className="col-right"
                                                 onClick={(e) => e.stopPropagation()}
                                             >

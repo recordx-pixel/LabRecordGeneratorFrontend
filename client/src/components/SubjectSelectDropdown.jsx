@@ -5,11 +5,15 @@ export default function SubjectSelectDropdown({
     subjects = [],
     selectedSubjectId = "",
     onSelectSubject,
-    isLoading = false
+    isLoading = false,
+    id = "subject-catalog-combobox",
+    labelledBy
 }) {
     const [isOpen, setIsOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
+    const [activeIndex, setActiveIndex] = useState(0);
     const dropdownRef = useRef(null);
+    const triggerRef = useRef(null);
 
     const selectedSubject = subjects.find((s) => s._id === selectedSubjectId);
 
@@ -24,19 +28,6 @@ export default function SubjectSelectDropdown({
         return () => document.removeEventListener("mousedown", handleClickOutside);
     }, []);
 
-    // Close on Escape key
-    useEffect(() => {
-        function handleKeyDown(event) {
-            if (event.key === "Escape") {
-                setIsOpen(false);
-            }
-        }
-        if (isOpen) {
-            document.addEventListener("keydown", handleKeyDown);
-            return () => document.removeEventListener("keydown", handleKeyDown);
-        }
-    }, [isOpen]);
-
     const filteredSubjects = subjects.filter((sub) => {
         const query = searchQuery.toLowerCase().trim();
         if (!query) return true;
@@ -50,33 +41,71 @@ export default function SubjectSelectDropdown({
         onSelectSubject(sub);
         setIsOpen(false);
         setSearchQuery("");
+        setActiveIndex(0);
+        triggerRef.current?.focus();
     };
 
     const handleClear = (e) => {
         e.stopPropagation();
         onSelectSubject(null);
         setSearchQuery("");
+        setActiveIndex(0);
     };
 
+    const handleKeyDown = (e) => {
+        if (!isOpen) {
+            if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") {
+                e.preventDefault();
+                setIsOpen(true);
+                setActiveIndex(0);
+            }
+            return;
+        }
+
+        if (e.key === "Escape") {
+            e.preventDefault();
+            setIsOpen(false);
+            triggerRef.current?.focus();
+        } else if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setActiveIndex((prev) =>
+                filteredSubjects.length === 0 ? 0 : (prev + 1) % filteredSubjects.length
+            );
+        } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setActiveIndex((prev) =>
+                filteredSubjects.length === 0
+                    ? 0
+                    : (prev - 1 + filteredSubjects.length) % filteredSubjects.length
+            );
+        } else if (e.key === "Enter" && filteredSubjects[activeIndex]) {
+            e.preventDefault();
+            handleSelect(filteredSubjects[activeIndex]);
+        }
+    };
+
+    const listboxId = `${id}-listbox`;
+
     return (
-        <div className="custom-select-wrapper" ref={dropdownRef}>
-            {/* Dropdown Trigger Button */}
+        <div className="custom-select-wrapper" ref={dropdownRef} onKeyDown={handleKeyDown}>
+            {/* Dropdown Trigger */}
             <div
+                ref={triggerRef}
+                id={id}
                 className={`custom-select-trigger ${isOpen ? "active" : ""} ${selectedSubject ? "has-selection" : ""}`}
-                onClick={() => setIsOpen(!isOpen)}
+                onClick={() => {
+                    setIsOpen((prev) => !prev);
+                    setActiveIndex(0);
+                }}
                 role="combobox"
                 aria-expanded={isOpen}
                 aria-haspopup="listbox"
+                aria-controls={listboxId}
+                aria-labelledby={labelledBy}
                 tabIndex={0}
-                onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setIsOpen(!isOpen);
-                    }
-                }}
             >
                 <div className="trigger-left">
-                    <div className="trigger-icon-wrap">
+                    <div className="trigger-icon-wrap" aria-hidden="true">
                         <BookOpen size={16} className="trigger-icon" />
                     </div>
 
@@ -87,7 +116,7 @@ export default function SubjectSelectDropdown({
                         </div>
                     ) : (
                         <span className="trigger-placeholder">
-                            {isLoading ? "Loading Subjects from Catalog..." : "— Choose Subject from Catalog —"}
+                            {isLoading ? "Loading subjects from catalog..." : "Choose subject from catalog"}
                         </span>
                     )}
                 </div>
@@ -98,28 +127,35 @@ export default function SubjectSelectDropdown({
                             type="button"
                             className="btn-clear-selection"
                             onClick={handleClear}
-                            title="Clear selection"
-                            aria-label="Clear selection"
+                            title="Clear selected subject"
+                            aria-label="Clear selected subject"
                         >
                             <X size={14} />
                         </button>
                     )}
-                    <ChevronDown size={18} className={`trigger-chevron ${isOpen ? "rotate" : ""}`} />
+                    <ChevronDown
+                        size={16}
+                        className={`trigger-chevron ${isOpen ? "rotate" : ""}`}
+                        aria-hidden="true"
+                    />
                 </div>
             </div>
 
             {/* Dropdown Menu Popover */}
             {isOpen && (
-                <div className="custom-select-menu" role="listbox">
-                    {/* Search filter inside dropdown */}
+                <div className="custom-select-menu" id={listboxId} role="listbox">
                     <div className="select-search-box">
-                        <Search size={15} className="search-box-icon" />
+                        <Search size={14} className="search-box-icon" aria-hidden="true" />
                         <input
                             type="text"
                             className="select-search-input"
                             placeholder="Filter by code or subject name..."
+                            aria-label="Filter subjects by code or name"
                             value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
+                            onChange={(e) => {
+                                setSearchQuery(e.target.value);
+                                setActiveIndex(0);
+                            }}
                             onClick={(e) => e.stopPropagation()}
                             autoFocus
                         />
@@ -127,7 +163,11 @@ export default function SubjectSelectDropdown({
                             <button
                                 type="button"
                                 className="btn-clear-search"
-                                onClick={() => setSearchQuery("")}
+                                onClick={() => {
+                                    setSearchQuery("");
+                                    setActiveIndex(0);
+                                }}
+                                aria-label="Clear subject filter"
                                 title="Clear search"
                             >
                                 <X size={13} />
@@ -135,22 +175,25 @@ export default function SubjectSelectDropdown({
                         )}
                     </div>
 
-                    {/* Options list */}
                     <div className="select-options-list">
                         {isLoading && subjects.length === 0 ? (
                             <div className="select-empty-msg">Loading course catalog...</div>
                         ) : filteredSubjects.length === 0 ? (
                             <div className="select-empty-msg">
-                                {searchQuery ? `No subjects match "${searchQuery}"` : "No subjects available in catalog."}
+                                {searchQuery
+                                    ? `No subjects match "${searchQuery}"`
+                                    : "No subjects available in catalog."}
                             </div>
                         ) : (
-                            filteredSubjects.map((sub) => {
+                            filteredSubjects.map((sub, idx) => {
                                 const isSelected = sub._id === selectedSubjectId;
+                                const isHighlighted = idx === activeIndex;
                                 return (
                                     <div
                                         key={sub._id}
-                                        className={`custom-select-option ${isSelected ? "selected" : ""}`}
+                                        className={`custom-select-option ${isSelected ? "selected" : ""} ${isHighlighted ? "highlighted" : ""}`}
                                         onClick={() => handleSelect(sub)}
+                                        onMouseEnter={() => setActiveIndex(idx)}
                                         role="option"
                                         aria-selected={isSelected}
                                     >
@@ -159,8 +202,8 @@ export default function SubjectSelectDropdown({
                                             <span className="option-name">{sub.subjectName}</span>
                                         </div>
                                         {isSelected && (
-                                            <div className="option-check-wrap">
-                                                <Check size={16} className="option-check-icon" />
+                                            <div className="option-check-wrap" aria-hidden="true">
+                                                <Check size={15} className="option-check-icon" />
                                             </div>
                                         )}
                                     </div>
@@ -169,8 +212,7 @@ export default function SubjectSelectDropdown({
                         )}
                     </div>
 
-                    {/* Bottom catalog footer note */}
-                    <div className="select-menu-footer">
+                    <div className="select-menu-footer tabular-nums">
                         <span>{filteredSubjects.length} of {subjects.length} subjects</span>
                     </div>
                 </div>

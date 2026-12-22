@@ -1,134 +1,132 @@
+
 ---
 name: recordx-ui-ux
-description: UI/UX design and frontend enhancement guidelines for the RecordX college lab record generator.
+description: Use when designing, improving, reviewing, or implementing RecordX frontend interfaces, layouts, dashboards, authentication pages, student workflows, admin panels, and user experiences.
 ---
 
-# RecordX UI/UX Design Skill
+# RecordX Professional UI/UX Design Skill
 
-## 1. Project Context
+## Project Context
 
 RecordX is a college laboratory record generator.
 
 Technology:
 - React
 - Vite
-- JavaScript
-- Existing CSS and component libraries in the project
+- Existing frontend architecture
+- Existing Express backend API
 
-Do not migrate to Next.js or replace the existing frontend architecture.
+Do not migrate to Next.js.
+Do not replace the existing application architecture.
+Do not change backend functionality for visual improvements.
 
-## 2. Design Goals
+## Design Direction
 
-Create a professional, modern, minimal and responsive academic application.
+Create a professional academic SaaS application.
 
-The interface should feel:
-- Clean and premium
-- Professional and trustworthy
-- Easy for college students to understand
-- Consistent across all pages
-- Comfortable for extended usage
+Visual identity:
+- Primary: Deep navy blue
+- Background: Soft neutral grey or off-white
+- Cards: White with subtle borders
+- Typography: Inter or a clean sans-serif
+- Buttons: Clear, labeled, consistent
+- Icons: Simple, consistent outline icons
+- Corners: Subtle, consistent rounding
+- Shadows: Minimal and purposeful
 
-Avoid excessive gradients, unnecessary animations, oversized cards and decorative elements.
+Avoid:
+- Excessive gradients
+- Excessive animations
+- Too many colors
+- Unnecessary glassmorphism
+- Oversized headings
+- Excessive empty space
+- Generic AI-generated dashboard designs
 
-## 3. Design System
+## UX Principles
 
-Establish consistent:
-- Primary and secondary colors
-- Typography hierarchy
-- Spacing scale
-- Border radius
-- Shadows
-- Button styles
-- Input styles
-- Card styles
-- Navigation patterns
+1. Every page must have a clear visual hierarchy.
+2. Make the primary action immediately identifiable.
+3. Reduce unnecessary clicks.
+4. Keep forms simple and easy to understand.
+5. Provide clear success, error, loading, and empty states.
+6. Use consistent spacing and alignment.
+7. Make navigation predictable.
+8. Preserve user input when validation fails.
+9. Use confirmation dialogs for destructive actions.
+10. Make important information easy to scan.
 
-Support both light mode and dark mode.
+## RecordX Student Experience
 
-Preserve the existing theme functionality.
-
-## 4. Pages to Improve
-
-### Student Authentication
-- Modern login interface
-- Clear registration form
-- Password visibility toggle
-- Proper validation messages
-- Email verification status
-- Responsive layout
-
-### Student Dashboard
-- Clear welcome section
+Improve:
+- Student registration
+- Google authentication
+- Student login
+- GitHub integration
 - Subject selection
-- Repository matching status
-- Experiment completion overview
-- Simple navigation
+- Experiment matching
+- Lab record generation
+- JSON preview and editing
+- PDF generation and download
 
-### Record Generation
-- Easy-to-understand experiment list
-- Clear matched and unmatched repository states
-- Editable record preview
-- Professional PDF generation interface
-- Clear declaration and confirmation section
+Make the workflow understandable from beginning to end.
 
-### Admin Dashboard
-- Professional dashboard layout
+Use clear progress indicators where appropriate.
+
+## RecordX Admin Experience
+
+Improve:
+- Admin login
+- Admin dashboard
 - Subject management
 - Experiment management
-- Clear CRUD actions
-- Confirmation dialogs
+- Add/edit forms
+- Delete confirmations
+- Data tables
 - Search and filtering
 
-### Email Verification
-- Clear success, failure and pending states
-- Helpful error messages
-- Easy navigation back to login
+Use professional table layouts and consistent form components.
 
-## 5. UX Requirements
+## Component Standards
 
-- Every button must perform its intended action.
-- Every form must have validation.
-- Show loading indicators during API requests.
-- Show meaningful success and error notifications.
-- Prevent accidental duplicate submissions.
-- Provide empty states when no data exists.
-- Maintain accessibility and keyboard navigation.
-- Make layouts responsive on desktop, tablet and mobile.
+Create reusable components where appropriate:
+- Buttons
+- Input fields
+- Form labels
+- Cards
+- Dialogs
+- Badges
+- Tables
+- Navigation
+- Alerts
+- Loading indicators
+- Empty states
 
-## 6. Code Quality Rules
+Avoid duplicating styles across pages.
 
-- Inspect existing components before editing.
-- Reuse existing components wherever possible.
-- Avoid unnecessary dependencies.
-- Avoid duplicated CSS.
-- Keep components maintainable.
-- Preserve existing API integrations.
-- Preserve authentication and authorization logic.
-- Preserve existing routes and application behavior.
+## Implementation Rules
 
-## 7. Strict Restrictions
+1. Inspect the existing code before editing.
+2. Reuse existing components and dependencies.
+3. Keep API endpoints and authentication logic unchanged.
+4. Preserve Google authentication and GitHub integration.
+5. Preserve existing light and dark theme functionality.
+6. Do not introduce unnecessary dependencies.
+7. Keep the application responsive.
+8. Test all modified pages after implementation.
+9. Do not remove existing functionality to achieve a cleaner UI.
 
-DO NOT:
-- Modify backend functionality.
-- Modify API endpoint contracts.
-- Change MongoDB models.
-- Change authentication logic.
-- Change email verification logic.
-- Remove existing features.
-- Replace the existing React architecture.
-- Introduce Next.js.
-- Add unnecessary packages.
+## Quality Checklist
 
-## 8. Implementation Workflow
+Before completing a UI task, verify:
 
-1. Inspect the existing frontend structure.
-2. Identify current design inconsistencies.
-3. Create a consistent design system.
-4. Improve the existing pages incrementally.
-5. Preserve all existing functionality.
-6. Test light and dark themes.
-7. Test responsive layouts.
-8. Run the production build.
-9. Fix all UI-related errors.
-
-Prioritize visual consistency, usability, accessibility and maintainability over decorative design.
+- Consistent typography
+- Consistent spacing
+- Responsive layouts
+- Accessible contrast
+- Keyboard navigation
+- Clear button labels
+- Proper loading states
+- Proper error messages
+- No horizontal overflow
+- No broken existing functionality

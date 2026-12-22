@@ -15,7 +15,10 @@ import {
     Search,
     X,
     BookOpen,
-    FolderGit2
+    FolderGit2,
+    Code2,
+    Copy,
+    Check
 } from "lucide-react";
 import DatePicker from "./DatePicker";
 import PdfPreviewModal from "./PdfPreviewModal";
@@ -33,10 +36,16 @@ export default function RecordPreview({
     isDownloadingPdf,
     onReset
 }) {
-    const [viewMode, setViewMode] = useState("editor"); // "editor" | "sheet"
+    const [viewMode, setViewMode] = useState("editor"); // "editor" | "json" | "sheet"
     const [matchFilter, setMatchFilter] = useState("all"); // "all" | "matched" | "unmatched"
     const [searchQuery, setSearchQuery] = useState("");
     const [pickingExpIndex, setPickingExpIndex] = useState(null);
+
+    // Editable JSON Preview states
+    const [jsonDraft, setJsonDraft] = useState("");
+    const [jsonError, setJsonError] = useState("");
+    const [jsonApplied, setJsonApplied] = useState(false);
+    const [jsonCopied, setJsonCopied] = useState(false);
 
     const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
     const [previewPdfBlobUrl, setPreviewPdfBlobUrl] = useState(null);
@@ -44,6 +53,62 @@ export default function RecordPreview({
     const [previewError, setPreviewError] = useState("");
 
     if (!record) return null;
+
+    const openJsonView = () => {
+        setJsonDraft(JSON.stringify(record, null, 2));
+        setJsonError("");
+        setJsonApplied(false);
+        setViewMode("json");
+    };
+
+    const handleFormatJson = () => {
+        try {
+            const parsed = JSON.parse(jsonDraft);
+            setJsonDraft(JSON.stringify(parsed, null, 2));
+            setJsonError("");
+        } catch (err) {
+            setJsonError(`Invalid JSON: ${err.message}`);
+        }
+    };
+
+    const handleCopyJson = async () => {
+        try {
+            await navigator.clipboard.writeText(jsonDraft);
+            setJsonCopied(true);
+            setTimeout(() => setJsonCopied(false), 2000);
+        } catch {
+            setJsonError("Unable to access clipboard. Please select and copy manually.");
+        }
+    };
+
+    const handleApplyJson = () => {
+        try {
+            const parsed = JSON.parse(jsonDraft);
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+                setJsonError("Root value must be a JSON object.");
+                return;
+            }
+            if (!parsed.student || typeof parsed.student !== "object") {
+                setJsonError("Missing or invalid 'student' object.");
+                return;
+            }
+            if (!parsed.subject || typeof parsed.subject !== "object") {
+                setJsonError("Missing or invalid 'subject' object.");
+                return;
+            }
+            if (!Array.isArray(parsed.experiments)) {
+                setJsonError("'experiments' must be an array.");
+                return;
+            }
+            setRecord(parsed);
+            setJsonDraft(JSON.stringify(parsed, null, 2));
+            setJsonError("");
+            setJsonApplied(true);
+            setTimeout(() => setJsonApplied(false), 2500);
+        } catch (err) {
+            setJsonError(`Invalid JSON: ${err.message}`);
+        }
+    };
 
     const handleStudentChange = (field, value) => {
         setRecord((prev) => ({
@@ -251,6 +316,16 @@ export default function RecordPreview({
                             >
                                 <LayoutList size={14} />
                                 <span>Editor</span>
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={viewMode === "json"}
+                                className={`btn-mode-toggle ${viewMode === "json" ? "active" : ""}`}
+                                onClick={openJsonView}
+                            >
+                                <Code2 size={14} />
+                                <span>JSON Preview</span>
                             </button>
                             <button
                                 type="button"
@@ -645,8 +720,84 @@ export default function RecordPreview({
                         )}
                     </div>
                 </section>
+            ) : viewMode === "json" ? (
+                /* View Mode 2: Editable JSON Preview */
+                <section className="panel" aria-label="Editable JSON record preview">
+                    <div className="json-editor-header">
+                        <div className="json-editor-status">
+                            <Code2 size={15} className="text-primary" aria-hidden="true" />
+                            <span>Editable Record JSON</span>
+                            {jsonApplied && (
+                                <span className="status-badge-success">
+                                    <CheckCircle2 size={12} />
+                                    <span>Changes applied</span>
+                                </span>
+                            )}
+                            {jsonError && (
+                                <span className="badge badge-neutral" style={{ color: "var(--danger-text)" }}>
+                                    Syntax error
+                                </span>
+                            )}
+                        </div>
+                        <div className="modal-footer-group">
+                            <button
+                                type="button"
+                                className="btn btn-secondary btn-xs"
+                                onClick={handleFormatJson}
+                            >
+                                Format
+                            </button>
+                            <button
+                                type="button"
+                                className="btn btn-secondary btn-xs"
+                                onClick={handleCopyJson}
+                            >
+                                {jsonCopied ? <Check size={12} /> : <Copy size={12} />}
+                                <span>{jsonCopied ? "Copied" : "Copy"}</span>
+                            </button>
+                            <button
+                                type="button"
+                                className="btn btn-secondary btn-xs"
+                                onClick={openJsonView}
+                            >
+                                Reset JSON
+                            </button>
+                            <button
+                                type="button"
+                                className="btn btn-primary btn-xs"
+                                onClick={handleApplyJson}
+                            >
+                                Apply Changes
+                            </button>
+                        </div>
+                    </div>
+
+                    <label htmlFor="record-json-editor" className="sr-only">
+                        Editable JSON representation of the laboratory record
+                    </label>
+                    <textarea
+                        id="record-json-editor"
+                        className="json-editor-textarea"
+                        value={jsonDraft}
+                        onChange={(e) => {
+                            setJsonDraft(e.target.value);
+                            if (jsonError) setJsonError("");
+                            if (jsonApplied) setJsonApplied(false);
+                        }}
+                        spellCheck={false}
+                        aria-invalid={Boolean(jsonError)}
+                        aria-describedby={jsonError ? "record-json-error" : undefined}
+                    />
+
+                    {jsonError && (
+                        <div id="record-json-error" className="json-editor-error" role="alert">
+                            <AlertCircle size={14} />
+                            <span>{jsonError}</span>
+                        </div>
+                    )}
+                </section>
             ) : (
-                /* View Mode 2: Formatted Academic Sheet */
+                /* View Mode 3: Formatted Academic Sheet */
                 <section className="document-sheet-container">
                     <div className="sheet-info-note">
                         <FileCheck size={16} />
@@ -686,7 +837,7 @@ export default function RecordPreview({
                             <div className="sheet-student-row">
                                 <span className="sheet-label">Date of Record:</span>
                                 <span className="sheet-val">
-                                    {record.declaration?.date || new Date().toLocaleDateString("en-GB")}
+                                    {record.declaration?.date || "—"}
                                 </span>
                             </div>
                         </div>

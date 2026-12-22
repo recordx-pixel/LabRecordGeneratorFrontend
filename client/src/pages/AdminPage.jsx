@@ -235,6 +235,9 @@ export default function AdminPage() {
 
     return (
         <div className="app-container">
+            <a href="#admin-main-content" className="skip-link">
+                Skip to main content
+            </a>
             <Sidebar
                 activeTab={activeTab}
                 setActiveTab={setActiveTab}
@@ -262,7 +265,7 @@ export default function AdminPage() {
                     onOpenMenu={() => setMobileMenuOpen(true)}
                 />
 
-                <main className="app-content">
+                <main id="admin-main-content" className="app-content" tabIndex={-1}>
                     {toast.message && (
                         <Toast
                             type={toast.type}

@@ -26,6 +26,7 @@ import SubjectSelectDropdown from "../components/SubjectSelectDropdown";
 import Toast from "../components/Toast";
 import ThemeToggle from "../components/ThemeToggle";
 import ReportBugButton from "../components/ReportBugButton";
+import WorkflowStepper from "../components/WorkflowStepper";
 import * as api from "../services/api";
 
 function getInitials(name, fallback = "ST") {
@@ -520,6 +521,9 @@ export default function StudentPage() {
 
     return (
         <div className="app-container">
+            <a href="#student-main-content" className="skip-link">
+                Skip to main content
+            </a>
             {toast.message && (
                 <Toast
                     type={toast.type}
@@ -680,7 +684,62 @@ export default function StudentPage() {
                     </div>
                 </header>
 
-                <main className="app-content">
+                <main id="student-main-content" className="app-content" tabIndex={-1}>
+                    {/* End-to-End Student Workflow Stepper */}
+                    <WorkflowStepper
+                        steps={[
+                            {
+                                id: "setup",
+                                label: "Configure & Connect",
+                                meta: githubConnected
+                                    ? `${githubAccounts.length} GitHub linked`
+                                    : subjectCode || "Choose subject",
+                                status: generatedRecord
+                                    ? "complete"
+                                    : "current",
+                                onClick: () => navigateToSection("setup", "student-setup-section")
+                            },
+                            {
+                                id: "match",
+                                label: "Match Repositories",
+                                meta: generatedRecord
+                                    ? `${matchedExperiments}/${totalExperiments} matched`
+                                    : "Pending sync",
+                                status: !generatedRecord
+                                    ? "upcoming"
+                                    : unmatchedExperiments === 0
+                                      ? "complete"
+                                      : "current",
+                                disabled: !generatedRecord,
+                                onClick: () => navigateToSection("preview", "record-preview-section")
+                            },
+                            {
+                                id: "review",
+                                label: "Review & Edit",
+                                meta: generatedRecord ? "Editor · JSON · Sheet" : "Waiting",
+                                status: !generatedRecord
+                                    ? "upcoming"
+                                    : isDeclarationApproved
+                                      ? "complete"
+                                      : "current",
+                                disabled: !generatedRecord,
+                                onClick: () => navigateToSection("preview", "record-preview-section")
+                            },
+                            {
+                                id: "export",
+                                label: "Approve & Export PDF",
+                                meta: isDeclarationApproved ? "Ready to download" : "Declaration required",
+                                status: !generatedRecord
+                                    ? "upcoming"
+                                    : isDeclarationApproved
+                                      ? "current"
+                                      : "upcoming",
+                                disabled: !generatedRecord,
+                                onClick: () => navigateToSection("declaration", "record-declaration-section")
+                            }
+                        ]}
+                    />
+
                     {/* Compact Status Overview Strip */}
                     <section className="summary-strip" aria-label="Record status overview">
                         <div className="summary-item">
@@ -1041,7 +1100,7 @@ export default function StudentPage() {
 
                                 <div className="form-group">
                                     <div className="label-with-badge">
-                                        <label>
+                                        <label id="subject-catalog-label" htmlFor="subject-catalog-combobox">
                                             <Search size={13} className="input-icon" /> Subject Catalog
                                         </label>
                                         {selectedSubjectId && (
@@ -1049,6 +1108,8 @@ export default function StudentPage() {
                                         )}
                                     </div>
                                     <SubjectSelectDropdown
+                                        id="subject-catalog-combobox"
+                                        labelledBy="subject-catalog-label"
                                         subjects={subjectList}
                                         selectedSubjectId={selectedSubjectId}
                                         isLoading={isLoadingSubjects}

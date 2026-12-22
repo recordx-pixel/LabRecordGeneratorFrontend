@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React from "react";
 import {
     X,
     ExternalLink,
@@ -7,6 +7,7 @@ import {
     CheckCircle2,
     RefreshCw
 } from "lucide-react";
+import useDialogFocus from "../utils/useDialogFocus";
 
 export default function PdfPreviewModal({
     isOpen,
@@ -16,14 +17,7 @@ export default function PdfPreviewModal({
     onDownload,
     isLoading = false
 }) {
-    useEffect(() => {
-        if (!isOpen) return;
-        const onKeyDown = (e) => {
-            if (e.key === "Escape") onClose();
-        };
-        document.addEventListener("keydown", onKeyDown);
-        return () => document.removeEventListener("keydown", onKeyDown);
-    }, [isOpen, onClose]);
+    const dialogRef = useDialogFocus(isOpen, onClose);
 
     if (!isOpen) return null;
 
@@ -41,7 +35,12 @@ export default function PdfPreviewModal({
             aria-modal="true"
             aria-labelledby="pdf-modal-title"
         >
-            <div className="pdf-modal-container" onClick={(e) => e.stopPropagation()}>
+            <div
+                ref={dialogRef}
+                tabIndex={-1}
+                className="pdf-modal-container"
+                onClick={(e) => e.stopPropagation()}
+            >
                 <div className="pdf-modal-header">
                     <div className="pdf-modal-header-left">
                         <div className="pdf-icon-badge" aria-hidden="true">

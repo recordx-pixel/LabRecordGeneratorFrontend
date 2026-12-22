@@ -1,5 +1,6 @@
-import React, { useEffect } from "react";
+import React from "react";
 import { AlertTriangle, X } from "lucide-react";
+import useDialogFocus from "../utils/useDialogFocus";
 
 export default function DeleteConfirmation({
     isOpen,
@@ -13,17 +14,7 @@ export default function DeleteConfirmation({
     isDeleting = false
 }) {
     const displayName = itemName ?? experimentTitle ?? "";
-
-    useEffect(() => {
-        if (!isOpen) return;
-        const onKeyDown = (e) => {
-            if (e.key === "Escape" && !isDeleting) {
-                onCancel();
-            }
-        };
-        document.addEventListener("keydown", onKeyDown);
-        return () => document.removeEventListener("keydown", onKeyDown);
-    }, [isOpen, isDeleting, onCancel]);
+    const dialogRef = useDialogFocus(isOpen, onCancel, { disabled: isDeleting });
 
     if (!isOpen) return null;
 
@@ -35,7 +26,12 @@ export default function DeleteConfirmation({
             aria-modal="true"
             aria-labelledby="delete-modal-title"
         >
-            <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div
+                ref={dialogRef}
+                tabIndex={-1}
+                className="modal-content"
+                onClick={(e) => e.stopPropagation()}
+            >
                 <div className="modal-header">
                     <div className="modal-header-title">
                         <div className="danger-icon" aria-hidden="true">
@@ -66,6 +62,7 @@ export default function DeleteConfirmation({
                         className="btn btn-secondary btn-sm"
                         onClick={onCancel}
                         disabled={isDeleting}
+                        data-autofocus
                     >
                         Cancel
                     </button>

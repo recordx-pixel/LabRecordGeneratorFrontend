@@ -98,7 +98,7 @@ export default function Sidebar({
                         <span className="nav-count">{openBugCount}</span>
                     </button>
 
-                    <div className="nav-section-title" style={{ marginTop: "0.75rem" }}>
+                    <div className="nav-section-title nav-section-spaced">
                         Portals
                     </div>
                     <Link

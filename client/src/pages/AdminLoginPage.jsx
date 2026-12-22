@@ -402,6 +402,9 @@ function AdminLoginPage() {
 
     return (
         <main className="auth-shell">
+            <a href="#auth-card-main" className="skip-link">
+                Skip to sign in form
+            </a>
             {/* Institutional Left Brand Panel */}
             <aside className="auth-brand-panel" aria-label="About RecordX">
                 <div className="auth-brand-top">
@@ -465,7 +468,7 @@ function AdminLoginPage() {
                 </div>
 
                 <div className="auth-card-wrapper">
-                    <div className="auth-card">
+                    <div id="auth-card-main" className="auth-card" tabIndex={-1}>
                         <div className="auth-card-header">
                             <h1>{heading}</h1>
                             <p>{subheading}</p>
@@ -579,7 +582,7 @@ function AdminLoginPage() {
                                     )}
                                 </button>
 
-                                <div className="auth-divider-row" style={{ marginTop: "0.5rem" }}>
+                                <div className="auth-divider-row auth-divider-compact">
                                     <button
                                         type="button"
                                         className="auth-text-link"

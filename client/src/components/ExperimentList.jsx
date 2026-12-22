@@ -103,7 +103,7 @@ export default function ExperimentList({
             </div>
 
             <div className="toolbar-row">
-                <div className="admin-subject-selector-bar" style={{ flex: 1 }}>
+                <div className="admin-subject-selector-bar inline-flex-grow">
                     {subjects.length > 0 && onSelectSubject && (
                         <select
                             className="admin-subject-select"
@@ -201,13 +201,13 @@ export default function ExperimentList({
                     />
                 ) : (
                     <div className="table-responsive">
-                        <table className="data-table">
+                        <table className="data-table data-table-responsive">
                             <thead>
                                 <tr>
-                                    <th style={{ width: "80px" }}>No.</th>
+                                    <th className="col-w-num">No.</th>
                                     <th>Experiment Title</th>
-                                    <th style={{ minWidth: "240px" }}>Repository</th>
-                                    <th className="col-right" style={{ width: "130px" }}>
+                                    <th className="col-w-repo">Repository</th>
+                                    <th className="col-right col-w-actions-md">
                                         Actions
                                     </th>
                                 </tr>
@@ -217,15 +217,15 @@ export default function ExperimentList({
                                     const num = String(exp.experimentNumber).padStart(2, "0");
                                     return (
                                         <tr key={exp._id}>
-                                            <td>
+                                            <td data-label="No.">
                                                 <span className="badge-code tabular-nums">#{num}</span>
                                             </td>
-                                            <td>
+                                            <td data-label="Title">
                                                 <div className="table-cell-title">
                                                     {exp.experimentTitle}
                                                 </div>
                                             </td>
-                                            <td>
+                                            <td data-label="Repository">
                                                 {exp.githubUrl ? (
                                                     <div>
                                                         <a
@@ -246,7 +246,7 @@ export default function ExperimentList({
                                                     <span className="text-muted">—</span>
                                                 )}
                                             </td>
-                                            <td className="col-right">
+                                            <td data-label="Actions" className="col-right">
                                                 <div className="table-actions">
                                                     <button
                                                         type="button"

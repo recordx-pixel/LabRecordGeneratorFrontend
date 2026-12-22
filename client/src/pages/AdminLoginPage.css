@@ -408,6 +408,10 @@
     color: var(--text-muted);
 }
 
+.auth-divider-compact {
+    margin-top: 0.5rem;
+}
+
 .auth-text-link {
     background: transparent;
     border: none;
@@ -527,6 +531,48 @@
     text-align: left;
     line-height: 1.45;
     margin-bottom: 1.5rem;
+}
+
+/* Dark Mode Polish for Auth & Verification Pages */
+[data-theme="dark"] .auth-brand-panel {
+    background: #070c17;
+    border-right-color: #1a2740;
+}
+
+[data-theme="dark"] .auth-card,
+[data-theme="dark"] .verify-card {
+    background: var(--bg-surface);
+    border-color: var(--border-color);
+    box-shadow: var(--shadow-md);
+}
+
+[data-theme="dark"] .role-switch-container {
+    background: #0a1220;
+    border-color: #22324d;
+}
+
+[data-theme="dark"] .role-tab-btn.active {
+    background: var(--bg-surface-elevated);
+    border-color: var(--border-strong);
+    color: var(--text-main);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+[data-theme="dark"] .google-auth-btn {
+    background: var(--bg-surface-elevated);
+    border-color: #324668;
+    color: var(--text-main);
+}
+
+[data-theme="dark"] .google-auth-btn:hover:not(:disabled) {
+    background: #1e2f4f;
+    border-color: var(--primary-border);
+}
+
+[data-theme="dark"] .verify-hint {
+    background: #0b1424;
+    border-color: #22324d;
+    color: var(--text-secondary);
 }
 
 /* ==========================================================================

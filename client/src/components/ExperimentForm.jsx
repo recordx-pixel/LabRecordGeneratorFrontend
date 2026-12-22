@@ -84,7 +84,7 @@ export default function ExperimentForm({
 
             <form onSubmit={handleSubmit} noValidate>
                 {error && (
-                    <div className="form-error" role="alert" style={{ marginBottom: "1rem" }}>
+                    <div className="form-error-banner" role="alert">
                         <AlertCircle size={15} />
                         <span>{error}</span>
                     </div>

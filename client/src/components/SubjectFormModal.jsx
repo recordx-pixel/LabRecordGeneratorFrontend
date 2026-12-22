@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Plus, Check, X, AlertCircle } from "lucide-react";
+import useDialogFocus from "../utils/useDialogFocus";
 
 export default function SubjectFormModal({
     isOpen,
@@ -13,6 +14,7 @@ export default function SubjectFormModal({
     const [error, setError] = useState("");
 
     const isEditing = Boolean(initialData && initialData._id);
+    const dialogRef = useDialogFocus(isOpen, onClose, { disabled: isLoading });
 
     useEffect(() => {
         if (isOpen) {
@@ -21,17 +23,6 @@ export default function SubjectFormModal({
             setError("");
         }
     }, [isOpen, initialData]);
-
-    useEffect(() => {
-        if (!isOpen) return;
-        const onKeyDown = (e) => {
-            if (e.key === "Escape" && !isLoading) {
-                onClose();
-            }
-        };
-        document.addEventListener("keydown", onKeyDown);
-        return () => document.removeEventListener("keydown", onKeyDown);
-    }, [isOpen, isLoading, onClose]);
 
     if (!isOpen) return null;
 
@@ -65,7 +56,12 @@ export default function SubjectFormModal({
             aria-modal="true"
             aria-labelledby="subject-modal-title"
         >
-            <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div
+                ref={dialogRef}
+                tabIndex={-1}
+                className="modal-content"
+                onClick={(e) => e.stopPropagation()}
+            >
                 <div className="modal-header">
                     <h3 id="subject-modal-title">{isEditing ? "Edit Subject" : "Add Subject"}</h3>
                     <button

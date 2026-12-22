@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
     Bug,
     Search,
@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { ExperimentSkeleton } from "./LoadingSkeleton";
 import EmptyState from "./EmptyState";
+import useDialogFocus from "../utils/useDialogFocus";
 
 const STATUS_META = {
     open: { label: "Open", className: "status-badge-warning", Icon: AlertCircle },
@@ -34,16 +35,11 @@ export default function BugReportList({
     const [draftNote, setDraftNote] = useState("");
     const [isSaving, setIsSaving] = useState(false);
 
-    useEffect(() => {
-        if (!selectedReport) return;
-        const onKeyDown = (e) => {
-            if (e.key === "Escape" && !isSaving) {
-                setSelectedReport(null);
-            }
-        };
-        document.addEventListener("keydown", onKeyDown);
-        return () => document.removeEventListener("keydown", onKeyDown);
-    }, [selectedReport, isSaving]);
+    const dialogRef = useDialogFocus(
+        Boolean(selectedReport),
+        () => setSelectedReport(null),
+        { disabled: isSaving }
+    );
 
     const openDetail = (report) => {
         setSelectedReport(report);
@@ -183,15 +179,15 @@ export default function BugReportList({
                     />
                 ) : (
                     <div className="table-responsive">
-                        <table className="data-table">
+                        <table className="data-table data-table-responsive">
                             <thead>
                                 <tr>
                                     <th>Report</th>
-                                    <th style={{ width: "145px" }}>Category</th>
-                                    <th style={{ width: "165px" }}>Reporter</th>
-                                    <th style={{ width: "120px" }}>Status</th>
-                                    <th style={{ width: "110px" }}>Submitted</th>
-                                    <th className="col-right" style={{ width: "100px" }}>Actions</th>
+                                    <th className="col-w-cat">Category</th>
+                                    <th className="col-w-reporter">Reporter</th>
+                                    <th className="col-w-status-sm">Status</th>
+                                    <th className="col-w-date">Submitted</th>
+                                    <th className="col-right col-w-actions-sm">Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -200,33 +196,37 @@ export default function BugReportList({
                                     const StatusIcon = meta.Icon;
                                     return (
                                         <tr key={report._id}>
-                                            <td>
-                                                <div className="table-cell-title">{report.title}</div>
-                                                <div className="table-cell-sub">{report.description}</div>
+                                            <td data-label="Report">
+                                                <div>
+                                                    <div className="table-cell-title">{report.title}</div>
+                                                    <div className="table-cell-sub">{report.description}</div>
+                                                </div>
                                             </td>
-                                            <td>
+                                            <td data-label="Category">
                                                 <span className="badge badge-neutral">{report.category}</span>
                                             </td>
-                                            <td>
-                                                <div className="table-cell-title" style={{ fontSize: "var(--text-xs)" }}>
-                                                    {report.reporterName || "Anonymous"}
-                                                </div>
-                                                <div className="table-cell-sub">
-                                                    {report.reporterEmail || report.reporterRole || "guest"}
+                                            <td data-label="Reporter">
+                                                <div>
+                                                    <div className="table-cell-title meta-text-xs">
+                                                        {report.reporterName || "Anonymous"}
+                                                    </div>
+                                                    <div className="table-cell-sub">
+                                                        {report.reporterEmail || report.reporterRole || "guest"}
+                                                    </div>
                                                 </div>
                                             </td>
-                                            <td>
+                                            <td data-label="Status">
                                                 <span className={meta.className}>
                                                     <StatusIcon size={12} />
                                                     <span>{meta.label}</span>
                                                 </span>
                                             </td>
-                                            <td className="tabular-nums text-muted" style={{ fontSize: "var(--text-xs)" }}>
+                                            <td data-label="Submitted" className="tabular-nums text-muted meta-text-xs">
                                                 {report.createdAt
                                                     ? new Date(report.createdAt).toLocaleDateString("en-GB")
                                                     : "—"}
                                             </td>
-                                            <td className="col-right">
+                                            <td data-label="Actions" className="col-right">
                                                 <div className="table-actions">
                                                     <button
                                                         type="button"
@@ -266,8 +266,9 @@ export default function BugReportList({
                     aria-labelledby="bug-detail-title"
                 >
                     <div
-                        className="modal-content"
-                        style={{ maxWidth: "580px" }}
+                        ref={dialogRef}
+                        tabIndex={-1}
+                        className="modal-content modal-lg"
                         onClick={(e) => e.stopPropagation()}
                     >
                         <div className="modal-header">
@@ -277,7 +278,7 @@ export default function BugReportList({
                                 </div>
                                 <div>
                                     <h3 id="bug-detail-title">{selectedReport.title}</h3>
-                                    <span className="text-muted" style={{ fontSize: "var(--text-xs)" }}>
+                                    <span className="text-muted meta-text-xs">
                                         {selectedReport.category} ·{" "}
                                         {selectedReport.createdAt
                                             ? new Date(selectedReport.createdAt).toLocaleString("en-GB")
@@ -298,30 +299,11 @@ export default function BugReportList({
 
                         <form onSubmit={handleSaveDetail}>
                             <div className="modal-body">
-                                <div
-                                    style={{
-                                        whiteSpace: "pre-wrap",
-                                        padding: "0.85rem 1rem",
-                                        borderRadius: "var(--radius-md)",
-                                        border: "1px solid var(--border-color)",
-                                        background: "var(--bg-surface-subtle)",
-                                        fontSize: "var(--text-sm)",
-                                        lineHeight: 1.55,
-                                        color: "var(--text-main)"
-                                    }}
-                                >
+                                <div className="bug-detail-description">
                                     {selectedReport.description}
                                 </div>
 
-                                <div
-                                    style={{
-                                        display: "grid",
-                                        gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                                        gap: "0.5rem 1rem",
-                                        fontSize: "var(--text-xs)",
-                                        color: "var(--text-muted)"
-                                    }}
-                                >
+                                <div className="bug-detail-meta">
                                     <div><strong>Reporter:</strong> {selectedReport.reporterName || "Anonymous"} ({selectedReport.reporterRole || "guest"})</div>
                                     <div><strong>Contact:</strong> {selectedReport.reporterEmail || "—"}</div>
                                     <div><strong>Page:</strong> {selectedReport.pagePath || "—"}</div>
@@ -358,7 +340,7 @@ export default function BugReportList({
                                 </div>
                             </div>
 
-                            <div className="modal-footer" style={{ justifyContent: "space-between" }}>
+                            <div className="modal-footer modal-footer-split">
                                 <button
                                     type="button"
                                     className="btn btn-danger-outline btn-sm"
@@ -372,7 +354,7 @@ export default function BugReportList({
                                     <Trash2 size={14} />
                                     <span>Delete</span>
                                 </button>
-                                <div style={{ display: "flex", gap: "0.5rem" }}>
+                                <div className="modal-footer-group">
                                     <button
                                         type="button"
                                         className="btn btn-secondary btn-sm"

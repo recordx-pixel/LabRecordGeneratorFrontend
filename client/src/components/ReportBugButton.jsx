@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Bug, X, AlertCircle, CheckCircle2, Loader2, Send } from "lucide-react";
 import { submitBugReport } from "../services/api";
 import { useTheme } from "../context/ThemeContext";
+import useDialogFocus from "../utils/useDialogFocus";
 
 const CATEGORIES = [
     "Authentication",
@@ -31,24 +32,6 @@ export default function ReportBugButton({
     const [error, setError] = useState("");
     const [submitted, setSubmitted] = useState(false);
 
-    useEffect(() => {
-        if (!isOpen) return;
-        const onKeyDown = (e) => {
-            if (e.key === "Escape" && !submitting) {
-                setIsOpen(false);
-            }
-        };
-        document.addEventListener("keydown", onKeyDown);
-        return () => document.removeEventListener("keydown", onKeyDown);
-    }, [isOpen, submitting]);
-
-    const handleOpen = () => {
-        setContactEmail(reporterEmail || "");
-        setError("");
-        setSubmitted(false);
-        setIsOpen(true);
-    };
-
     const handleClose = () => {
         if (submitting) return;
         setIsOpen(false);
@@ -59,6 +42,15 @@ export default function ReportBugButton({
             setSubmitted(false);
         }
         setError("");
+    };
+
+    const dialogRef = useDialogFocus(isOpen, handleClose, { disabled: submitting });
+
+    const handleOpen = () => {
+        setContactEmail(reporterEmail || "");
+        setError("");
+        setSubmitted(false);
+        setIsOpen(true);
     };
 
     const handleSubmit = async (e) => {
@@ -122,8 +114,9 @@ export default function ReportBugButton({
                     aria-labelledby="report-bug-title"
                 >
                     <div
-                        className="modal-content"
-                        style={{ maxWidth: "520px" }}
+                        ref={dialogRef}
+                        tabIndex={-1}
+                        className="modal-content modal-md"
                         onClick={(e) => e.stopPropagation()}
                     >
                         <div className="modal-header">
@@ -146,27 +139,14 @@ export default function ReportBugButton({
 
                         {submitted ? (
                             <>
-                                <div className="modal-body" style={{ textAlign: "center", padding: "2rem 1.5rem" }}>
-                                    <div
-                                        style={{
-                                            width: "48px",
-                                            height: "48px",
-                                            borderRadius: "9999px",
-                                            background: "var(--success-bg)",
-                                            border: "1px solid var(--success-border)",
-                                            color: "var(--success-text)",
-                                            display: "inline-flex",
-                                            alignItems: "center",
-                                            justifyContent: "center",
-                                            margin: "0 auto 0.5rem"
-                                        }}
-                                    >
+                                <div className="modal-body modal-body-centered">
+                                    <div className="modal-success-icon" aria-hidden="true">
                                         <CheckCircle2 size={24} />
                                     </div>
-                                    <h4 style={{ fontSize: "var(--text-md)", color: "var(--text-main)" }}>
+                                    <h4 className="table-cell-title">
                                         Sent to administrator
                                     </h4>
-                                    <p style={{ fontSize: "var(--text-sm)", color: "var(--text-muted)" }}>
+                                    <p className="text-muted">
                                         Your bug report has been added to the admin console for review.
                                     </p>
                                 </div>
