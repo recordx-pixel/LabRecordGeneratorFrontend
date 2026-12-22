@@ -11,6 +11,7 @@ const {
 
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const STATE_HEX_PATTERN = /^[a-f0-9]{64}$/i;
+const MAX_GITHUB_ACCOUNTS = 5;
 
 const getClientBaseUrl = () => {
     const raw = process.env.CLIENT_URL || "http://localhost:5173";
@@ -31,12 +32,203 @@ const redirectToStudentPortal = (res, params = {}) => {
     return res.redirect(url.toString());
 };
 
+const escapeHtml = (value) =>
+    String(value || "").replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[char]);
+
+const renderCopyLinkResultPage = (res, { ok, title, message }) => {
+    const safeTitle = escapeHtml(title);
+    const safeMessage = escapeHtml(message);
+    const accent = ok ? "#15803d" : "#b91c1c";
+    const accentBg = ok ? "#f0fdf4" : "#fef2f2";
+    const accentBorder = ok ? "#bbf7d0" : "#fecaca";
+    const returnUrl = escapeHtml(`${getClientBaseUrl()}/student`);
+
+    res.status(ok ? 200 : 400).setHeader("Content-Type", "text/html; charset=utf-8");
+    return res.send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${safeTitle} — RecordX</title>
+  <style>
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f4f6f9; color: #0f172a; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; }
+    .card { width: 100%; max-width: 440px; background: #fff; border: 1px solid #dde3ea; border-radius: 12px; padding: 32px 28px; text-align: center; box-shadow: 0 2px 8px rgba(15,23,42,0.06); }
+    .badge { display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 999px; background: ${accentBg}; border: 1px solid ${accentBorder}; color: ${accent}; font-size: 22px; font-weight: 700; margin-bottom: 16px; }
+    h1 { font-size: 20px; font-weight: 700; margin: 0 0 8px; }
+    p { font-size: 14px; color: #475569; line-height: 1.55; margin: 0 0 18px; }
+    .note { font-size: 12px; color: #64748b; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; margin-bottom: 20px; }
+    a { display: inline-block; padding: 10px 18px; border-radius: 8px; background: #1b365d; color: #fff; text-decoration: none; font-size: 14px; font-weight: 600; }
+    a:hover { background: #142a4a; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="badge">${ok ? "&#10003;" : "!"}</div>
+    <h1>${safeTitle}</h1>
+    <p>${safeMessage}</p>
+    <div class="note">${ok ? "You can safely close this tab and switch back to your RecordX window. Your connected accounts will refresh automatically." : "Close this tab and generate a fresh connect link from your RecordX dashboard."}</div>
+    <a href="${returnUrl}">Open RecordX</a>
+  </main>
+</body>
+</html>`);
+};
+
+const finishCallback = (res, isCopyLink, { ok, title, message, redirectParams }) => {
+    if (isCopyLink) {
+        return renderCopyLinkResultPage(res, { ok, title, message });
+    }
+    return redirectToStudentPortal(res, redirectParams);
+};
+
 const isGitHubOAuthConfigured = () => {
     return Boolean(
         process.env.GITHUB_CLIENT_ID &&
         process.env.GITHUB_CLIENT_SECRET &&
         process.env.GITHUB_CALLBACK_URL
     );
+};
+
+// Backfill legacy single-account fields into githubAccounts in memory when present.
+const getNormalizedAccounts = (student) => {
+    const accounts = Array.isArray(student.githubAccounts)
+        ? student.githubAccounts.map((acc) => ({
+              githubId: acc.githubId,
+              username: acc.username,
+              avatarUrl: acc.avatarUrl || "",
+              connectedAt: acc.connectedAt || null,
+              isPrimary: Boolean(acc.isPrimary),
+              accessToken: acc.accessToken
+          }))
+        : [];
+
+    if (
+        accounts.length === 0 &&
+        student.githubConnected &&
+        student.githubId &&
+        student.githubUsername
+    ) {
+        accounts.push({
+            githubId: student.githubId,
+            username: student.githubUsername,
+            avatarUrl: "",
+            connectedAt: student.githubConnectedAt || new Date(),
+            isPrimary: true,
+            accessToken: student.githubAccessToken
+        });
+    }
+
+    if (accounts.length > 0 && !accounts.some((acc) => acc.isPrimary)) {
+        accounts[0].isPrimary = true;
+    }
+
+    return accounts;
+};
+
+const serializeAccounts = (accounts) =>
+    accounts.map((acc) => ({
+        githubId: acc.githubId,
+        username: acc.username,
+        avatarUrl: acc.avatarUrl || "",
+        connectedAt: acc.connectedAt || null,
+        isPrimary: Boolean(acc.isPrimary)
+    }));
+
+const syncLegacyFieldsFromAccounts = (student, accounts) => {
+    student.githubAccounts = accounts;
+
+    if (accounts.length === 0) {
+        student.githubConnected = false;
+        student.githubConnectedAt = null;
+        student.githubId = undefined;
+        student.githubAccessToken = undefined;
+        return;
+    }
+
+    const primary = accounts.find((acc) => acc.isPrimary) || accounts[0];
+    primary.isPrimary = true;
+    student.githubConnected = true;
+    student.githubId = primary.githubId;
+    student.githubUsername = primary.username;
+    student.githubConnectedAt = primary.connectedAt || new Date();
+    student.githubAccessToken = primary.accessToken;
+};
+
+const fetchCombinedRepositoriesForStudent = async (
+    student,
+    { forceRefresh = false, filterGithubId = null } = {}
+) => {
+    const allAccounts = getNormalizedAccounts(student);
+    const targetAccounts = filterGithubId
+        ? allAccounts.filter((acc) => acc.githubId === filterGithubId)
+        : allAccounts;
+
+    if (targetAccounts.length === 0) {
+        return {
+            repositories: [],
+            invalidAccountIds: [],
+            accountErrors: []
+        };
+    }
+
+    const settled = await Promise.allSettled(
+        targetAccounts.map(async (account) => {
+            const accessToken = decryptToken(account.accessToken);
+            const repos = await getUserRepositories(account.username, {
+                forceRefresh,
+                accessToken
+            });
+            return {
+                account,
+                repos: repos.map((repo) => ({
+                    ...repo,
+                    ownerUsername: account.username,
+                    ownerGithubId: account.githubId
+                }))
+            };
+        })
+    );
+
+    const seenUrls = new Set();
+    const repositories = [];
+    const invalidAccountIds = [];
+    const accountErrors = [];
+
+    settled.forEach((result, idx) => {
+        const account = targetAccounts[idx];
+        if (result.status === "fulfilled") {
+            for (const repo of result.value.repos) {
+                const key = (repo.htmlUrl || `${account.username}/${repo.name}`).toLowerCase();
+                if (!seenUrls.has(key)) {
+                    seenUrls.add(key);
+                    repositories.push(repo);
+                }
+            }
+        } else {
+            const err = result.reason;
+            if (err?.code === "GITHUB_TOKEN_INVALID") {
+                invalidAccountIds.push(account.githubId);
+            }
+            accountErrors.push({
+                githubId: account.githubId,
+                username: account.username,
+                message: err?.message || "Failed to fetch repositories"
+            });
+        }
+    });
+
+    repositories.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+
+    return {
+        repositories,
+        invalidAccountIds,
+        accountErrors
+    };
 };
 
 const connectGitHub = async (req, res) => {
@@ -51,12 +243,14 @@ const connectGitHub = async (req, res) => {
         const state = crypto.randomBytes(32).toString("hex");
         const stateHash = hashOAuthState(state);
         const expiresAt = new Date(Date.now() + OAUTH_STATE_TTL_MS);
+        const mode = req.query.mode === "link" ? "copy_link" : "redirect";
 
         const student = await Student.findByIdAndUpdate(
             req.student.studentId,
             {
                 githubOAuthStateHash: stateHash,
-                githubOAuthStateExpiresAt: expiresAt
+                githubOAuthStateExpiresAt: expiresAt,
+                githubOAuthMode: mode
             },
             { returnDocument: "after" }
         );
@@ -77,7 +271,9 @@ const connectGitHub = async (req, res) => {
 
         return res.status(200).json({
             success: true,
-            authorizationUrl: authorizeUrl.toString()
+            authorizationUrl: authorizeUrl.toString(),
+            expiresAt: expiresAt.toISOString(),
+            mode
         });
     } catch (error) {
         console.error("GitHub connect error:", error.message);
@@ -90,22 +286,32 @@ const connectGitHub = async (req, res) => {
 
 const githubCallback = async (req, res) => {
     const { code, state, error: oauthError } = req.query;
+    let isCopyLink = false;
 
     try {
         if (typeof state === "string" && STATE_HEX_PATTERN.test(state.trim()) && oauthError) {
             const stateHash = hashOAuthState(state.trim());
-            await Student.updateOne(
+            const existingForError = await Student.findOneAndUpdate(
                 { githubOAuthStateHash: stateHash },
                 {
                     $unset: {
                         githubOAuthStateHash: 1,
-                        githubOAuthStateExpiresAt: 1
+                        githubOAuthStateExpiresAt: 1,
+                        githubOAuthMode: 1
                     }
-                }
-            );
-            return redirectToStudentPortal(res, {
-                github: "error",
-                reason: oauthError === "access_denied" ? "access_denied" : "oauth_failed"
+                },
+                { returnDocument: "before" }
+            ).select("+githubOAuthMode");
+            isCopyLink = existingForError?.githubOAuthMode === "copy_link";
+            const reason = oauthError === "access_denied" ? "access_denied" : "oauth_failed";
+            return finishCallback(res, isCopyLink, {
+                ok: false,
+                title: "Connection Cancelled",
+                message:
+                    reason === "access_denied"
+                        ? "GitHub authorization was cancelled before linking the account."
+                        : "GitHub authorization could not be completed.",
+                redirectParams: { github: "error", reason }
             });
         }
 
@@ -132,6 +338,12 @@ const githubCallback = async (req, res) => {
         const stateHash = hashOAuthState(state.trim());
 
         // Atomically verify existence, check expiry, and consume the one-time state.
+        const preDoc = await Student.findOne({
+            githubOAuthStateHash: stateHash,
+            githubOAuthStateExpiresAt: { $gt: new Date() }
+        }).select("+githubOAuthMode");
+        isCopyLink = preDoc?.githubOAuthMode === "copy_link";
+
         const student = await Student.findOneAndUpdate(
             {
                 githubOAuthStateHash: stateHash,
@@ -140,20 +352,22 @@ const githubCallback = async (req, res) => {
             {
                 $unset: {
                     githubOAuthStateHash: 1,
-                    githubOAuthStateExpiresAt: 1
+                    githubOAuthStateExpiresAt: 1,
+                    githubOAuthMode: 1
                 }
             },
             { returnDocument: "after" }
-        );
+        ).select("+githubAccessToken +githubAccounts.accessToken");
 
         if (!student) {
-            return redirectToStudentPortal(res, {
-                github: "error",
-                reason: "invalid_state"
+            return finishCallback(res, isCopyLink, {
+                ok: false,
+                title: "Link Expired or Invalid",
+                message: "This GitHub connect link has expired or was already used.",
+                redirectParams: { github: "error", reason: "invalid_state" }
             });
         }
 
-        // Exchange authorization code for GitHub OAuth access token.
         const tokenResponse = await axios.post(
             "https://github.com/login/oauth/access_token",
             {
@@ -176,13 +390,14 @@ const githubCallback = async (req, res) => {
                 "GitHub token exchange failed:",
                 tokenResponse.data?.error || "Missing access token"
             );
-            return redirectToStudentPortal(res, {
-                github: "error",
-                reason: "token_exchange_failed"
+            return finishCallback(res, isCopyLink, {
+                ok: false,
+                title: "Authorization Failed",
+                message: "Unable to complete GitHub token exchange. Please try again.",
+                redirectParams: { github: "error", reason: "token_exchange_failed" }
             });
         }
 
-        // Verify the authenticated GitHub identity.
         const userResponse = await axios.get("https://api.github.com/user", {
             headers: {
                 Accept: "application/vnd.github+json",
@@ -194,55 +409,100 @@ const githubCallback = async (req, res) => {
         const githubUser = userResponse.data;
 
         if (!githubUser?.id || !githubUser?.login) {
-            return redirectToStudentPortal(res, {
-                github: "error",
-                reason: "profile_fetch_failed"
+            return finishCallback(res, isCopyLink, {
+                ok: false,
+                title: "Profile Unavailable",
+                message: "Connected to GitHub, but failed to read your profile details.",
+                redirectParams: { github: "error", reason: "profile_fetch_failed" }
             });
         }
 
         const githubIdStr = String(githubUser.id);
 
-        // Prevent linking the same GitHub account to multiple students.
+        // Prevent linking the same GitHub account to a different student.
         const existingLinkedStudent = await Student.findOne({
-            githubId: githubIdStr,
-            _id: { $ne: student._id }
+            _id: { $ne: student._id },
+            $or: [
+                { githubId: githubIdStr },
+                { "githubAccounts.githubId": githubIdStr }
+            ]
         });
 
         if (existingLinkedStudent) {
-            return redirectToStudentPortal(res, {
-                github: "error",
-                reason: "already_linked"
+            return finishCallback(res, isCopyLink, {
+                ok: false,
+                title: "Account Already Linked",
+                message: `@${githubUser.login} is already linked to another RecordX student account.`,
+                redirectParams: { github: "error", reason: "already_linked" }
             });
         }
 
-        const previousUsername = student.githubUsername;
+        const accounts = getNormalizedAccounts(student);
+        const existingIdx = accounts.findIndex((acc) => acc.githubId === githubIdStr);
+        const encryptedToken = encryptToken(accessToken);
+        const now = new Date();
 
-        student.githubId = githubIdStr;
-        student.githubUsername = githubUser.login;
-        student.githubConnected = true;
-        student.githubConnectedAt = new Date();
-        student.githubAccessToken = encryptToken(accessToken);
+        let previousUsernameForCache = null;
 
+        if (existingIdx >= 0) {
+            previousUsernameForCache = accounts[existingIdx].username;
+            accounts[existingIdx] = {
+                ...accounts[existingIdx],
+                username: githubUser.login,
+                avatarUrl: githubUser.avatar_url || accounts[existingIdx].avatarUrl || "",
+                connectedAt: now,
+                accessToken: encryptedToken
+            };
+        } else {
+            if (accounts.length >= MAX_GITHUB_ACCOUNTS) {
+                return finishCallback(res, isCopyLink, {
+                    ok: false,
+                    title: "Account Limit Reached",
+                    message: `You can connect up to ${MAX_GITHUB_ACCOUNTS} GitHub accounts per RecordX profile.`,
+                    redirectParams: { github: "error", reason: "account_limit_reached" }
+                });
+            }
+
+            accounts.push({
+                githubId: githubIdStr,
+                username: githubUser.login,
+                avatarUrl: githubUser.avatar_url || "",
+                connectedAt: now,
+                isPrimary: accounts.length === 0,
+                accessToken: encryptedToken
+            });
+        }
+
+        syncLegacyFieldsFromAccounts(student, accounts);
         await student.save();
 
-        clearUserRepositoryCache(previousUsername);
+        if (previousUsernameForCache) {
+            clearUserRepositoryCache(previousUsernameForCache);
+        }
         clearUserRepositoryCache(githubUser.login);
 
-        return redirectToStudentPortal(res, {
-            github: "connected"
+        return finishCallback(res, isCopyLink, {
+            ok: true,
+            title: "GitHub Account Connected",
+            message: `@${githubUser.login} has been linked to your RecordX account (${student.registerNumber}). Only public repositories will be accessed.`,
+            redirectParams: { github: "connected", account: githubUser.login }
         });
     } catch (error) {
         if (error.code === 11000) {
-            return redirectToStudentPortal(res, {
-                github: "error",
-                reason: "already_linked"
+            return finishCallback(res, isCopyLink, {
+                ok: false,
+                title: "Account Already Linked",
+                message: "This GitHub account is already linked to another RecordX student account.",
+                redirectParams: { github: "error", reason: "already_linked" }
             });
         }
 
         console.error("GitHub OAuth callback error:", error.message);
-        return redirectToStudentPortal(res, {
-            github: "error",
-            reason: "callback_failed"
+        return finishCallback(res, isCopyLink, {
+            ok: false,
+            title: "Connection Error",
+            message: "Something went wrong while connecting this GitHub account.",
+            redirectParams: { github: "error", reason: "callback_failed" }
         });
     }
 };
@@ -258,12 +518,17 @@ const getGitHubStatus = async (req, res) => {
             });
         }
 
+        const accounts = getNormalizedAccounts(student);
+        const primary = accounts.find((acc) => acc.isPrimary) || accounts[0] || null;
+
         return res.status(200).json({
             success: true,
             github: {
-                connected: Boolean(student.githubConnected),
-                username: student.githubUsername || "",
-                connectedAt: student.githubConnectedAt || null
+                connected: accounts.length > 0,
+                username: primary ? primary.username : student.githubUsername || "",
+                connectedAt: primary ? primary.connectedAt : null,
+                accounts: serializeAccounts(accounts),
+                maxAccounts: MAX_GITHUB_ACCOUNTS
             }
         });
     } catch (error) {
@@ -278,7 +543,7 @@ const getGitHubStatus = async (req, res) => {
 const getGitHubRepositories = async (req, res) => {
     try {
         const student = await Student.findById(req.student.studentId).select(
-            "+githubAccessToken"
+            "+githubAccessToken +githubAccounts.accessToken"
         );
 
         if (!student) {
@@ -288,39 +553,55 @@ const getGitHubRepositories = async (req, res) => {
             });
         }
 
-        if (!student.githubConnected || !student.githubUsername) {
+        const accounts = getNormalizedAccounts(student);
+        if (accounts.length === 0) {
             return res.status(400).json({
                 success: false,
-                message: "Connect your GitHub account first to fetch repositories."
+                message: "Connect a GitHub account first to fetch repositories."
             });
         }
 
-        const accessToken = decryptToken(student.githubAccessToken);
         const forceRefresh = req.query.forceRefresh === "true";
+        const filterGithubId = typeof req.query.githubId === "string" && req.query.githubId.trim()
+            ? req.query.githubId.trim()
+            : null;
 
-        const repositories = await getUserRepositories(student.githubUsername, {
+        const {
+            repositories,
+            invalidAccountIds,
+            accountErrors
+        } = await fetchCombinedRepositoriesForStudent(student, {
             forceRefresh,
-            accessToken
+            filterGithubId
         });
+
+        // Clean up any accounts whose OAuth token was revoked on GitHub.
+        if (invalidAccountIds.length > 0) {
+            const remaining = accounts.filter(
+                (acc) => !invalidAccountIds.includes(acc.githubId)
+            );
+            syncLegacyFieldsFromAccounts(student, remaining);
+            await student.save();
+        }
+
+        if (repositories.length === 0 && accountErrors.length > 0) {
+            const status = invalidAccountIds.length > 0 ? 401 : 500;
+            return res.status(status).json({
+                success: false,
+                message: accountErrors[0].message,
+                accountErrors
+            });
+        }
+
+        const primary = accounts.find((acc) => acc.isPrimary) || accounts[0];
 
         return res.status(200).json({
             success: true,
-            username: student.githubUsername,
-            repositories
+            username: primary.username,
+            repositories,
+            accountErrors
         });
     } catch (error) {
-        if (error.code === "GITHUB_TOKEN_INVALID") {
-            await Student.findByIdAndUpdate(req.student.studentId, {
-                githubConnected: false,
-                githubConnectedAt: null,
-                $unset: { githubAccessToken: 1 }
-            });
-            return res.status(401).json({
-                success: false,
-                message: error.message
-            });
-        }
-
         console.error("Fetch student repositories error:", error.message);
         return res.status(500).json({
             success: false,
@@ -329,9 +610,12 @@ const getGitHubRepositories = async (req, res) => {
     }
 };
 
-const disconnectGitHub = async (req, res) => {
+const setPrimaryGitHubAccount = async (req, res) => {
     try {
-        const student = await Student.findById(req.student.studentId);
+        const targetId = String(req.params.githubId || "").trim();
+        const student = await Student.findById(req.student.studentId).select(
+            "+githubAccessToken +githubAccounts.accessToken"
+        );
 
         if (!student) {
             return res.status(404).json({
@@ -340,11 +624,121 @@ const disconnectGitHub = async (req, res) => {
             });
         }
 
-        const previousUsername = student.githubUsername;
+        const accounts = getNormalizedAccounts(student);
+        const found = accounts.find((acc) => acc.githubId === targetId);
+        if (!found) {
+            return res.status(404).json({
+                success: false,
+                message: "Connected GitHub account not found"
+            });
+        }
+
+        const updated = accounts.map((acc) => ({
+            ...acc,
+            isPrimary: acc.githubId === targetId
+        }));
+
+        syncLegacyFieldsFromAccounts(student, updated);
+        await student.save();
+
+        return res.status(200).json({
+            success: true,
+            message: `Primary GitHub account set to @${found.username}`,
+            github: {
+                connected: true,
+                username: found.username,
+                connectedAt: found.connectedAt || null,
+                accounts: serializeAccounts(updated),
+                maxAccounts: MAX_GITHUB_ACCOUNTS
+            }
+        });
+    } catch (error) {
+        console.error("Set primary GitHub account error:", error.message);
+        return res.status(500).json({
+            success: false,
+            message: "Unable to update primary GitHub account"
+        });
+    }
+};
+
+const removeGitHubAccount = async (req, res) => {
+    try {
+        const targetId = String(req.params.githubId || "").trim();
+        const student = await Student.findById(req.student.studentId).select(
+            "+githubAccessToken +githubAccounts.accessToken"
+        );
+
+        if (!student) {
+            return res.status(404).json({
+                success: false,
+                message: "Student account not found"
+            });
+        }
+
+        const accounts = getNormalizedAccounts(student);
+        const removed = accounts.find((acc) => acc.githubId === targetId);
+        if (!removed) {
+            return res.status(404).json({
+                success: false,
+                message: "Connected GitHub account not found"
+            });
+        }
+
+        const remaining = accounts.filter((acc) => acc.githubId !== targetId);
+        if (remaining.length > 0 && !remaining.some((acc) => acc.isPrimary)) {
+            remaining[0].isPrimary = true;
+        }
+
+        syncLegacyFieldsFromAccounts(student, remaining);
+        await student.save();
+
+        clearUserRepositoryCache(removed.username);
+
+        const primary = remaining.find((acc) => acc.isPrimary) || remaining[0] || null;
+
+        return res.status(200).json({
+            success: true,
+            message: `Disconnected @${removed.username}`,
+            github: {
+                connected: remaining.length > 0,
+                username: primary ? primary.username : student.githubUsername || "",
+                connectedAt: primary ? primary.connectedAt : null,
+                accounts: serializeAccounts(remaining),
+                maxAccounts: MAX_GITHUB_ACCOUNTS
+            }
+        });
+    } catch (error) {
+        console.error("Remove GitHub account error:", error.message);
+        return res.status(500).json({
+            success: false,
+            message: "Unable to disconnect GitHub account"
+        });
+    }
+};
+
+const disconnectGitHub = async (req, res) => {
+    try {
+        const student = await Student.findById(req.student.studentId).select(
+            "+githubAccessToken +githubAccounts.accessToken"
+        );
+
+        if (!student) {
+            return res.status(404).json({
+                success: false,
+                message: "Student account not found"
+            });
+        }
+
+        const accounts = getNormalizedAccounts(student);
+        const usernamesToClear = [
+            student.githubUsername,
+            ...accounts.map((acc) => acc.username)
+        ].filter(Boolean);
 
         await Student.findByIdAndUpdate(req.student.studentId, {
             githubConnected: false,
             githubConnectedAt: null,
+            $set: { githubAccounts: [] },
             $unset: {
                 githubId: 1,
                 githubAccessToken: 1,
@@ -353,17 +747,17 @@ const disconnectGitHub = async (req, res) => {
             }
         });
 
-        clearUserRepositoryCache(previousUsername);
+        usernamesToClear.forEach(clearUserRepositoryCache);
 
         return res.status(200).json({
             success: true,
-            message: "GitHub account disconnected successfully"
+            message: "All GitHub accounts disconnected successfully"
         });
     } catch (error) {
         console.error("GitHub disconnect error:", error.message);
         return res.status(500).json({
             success: false,
-            message: "Unable to disconnect GitHub account"
+            message: "Unable to disconnect GitHub accounts"
         });
     }
 };
@@ -373,5 +767,10 @@ module.exports = {
     githubCallback,
     getGitHubStatus,
     getGitHubRepositories,
-    disconnectGitHub
+    setPrimaryGitHubAccount,
+    removeGitHubAccount,
+    disconnectGitHub,
+    getNormalizedAccounts,
+    syncLegacyFieldsFromAccounts,
+    fetchCombinedRepositoriesForStudent
 };

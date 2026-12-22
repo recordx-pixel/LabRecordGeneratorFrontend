@@ -17,7 +17,9 @@ import {
     X,
     Search,
     Link2,
-    Unlink
+    Unlink,
+    Copy,
+    Check
 } from "lucide-react";
 import RecordPreview from "../components/RecordPreview";
 import SubjectSelectDropdown from "../components/SubjectSelectDropdown";
@@ -37,6 +39,7 @@ const OAUTH_ERROR_MESSAGES = {
     invalid_state: "GitHub authorization expired or was already used. Please try again.",
     invalid_request: "Invalid GitHub callback parameters. Please try connecting again.",
     already_linked: "This GitHub account is already linked to another RecordX student account.",
+    account_limit_reached: "You can connect up to 5 GitHub accounts per student profile.",
     token_exchange_failed: "Unable to complete GitHub authorization. Please try again.",
     profile_fetch_failed: "Connected to GitHub, but failed to read your profile.",
     not_configured: "GitHub OAuth is not configured on the server.",
@@ -72,11 +75,15 @@ export default function StudentPage() {
     const [githubConnected, setGithubConnected] = useState(
         () => Boolean(savedStudentUser?.githubConnected)
     );
-    const [githubConnectedAt, setGithubConnectedAt] = useState(
-        () => savedStudentUser?.githubConnectedAt || null
+    const [githubAccounts, setGithubAccounts] = useState(
+        () => (Array.isArray(savedStudentUser?.githubAccounts) ? savedStudentUser.githubAccounts : [])
     );
+    const [maxGitHubAccounts, setMaxGitHubAccounts] = useState(5);
     const [isConnectingGitHub, setIsConnectingGitHub] = useState(false);
-    const [isDisconnectingGitHub, setIsDisconnectingGitHub] = useState(false);
+    const [isGeneratingCopyLink, setIsGeneratingCopyLink] = useState(false);
+    const [copyLinkData, setCopyLinkData] = useState(null); // { url, expiresAt, initialIds }
+    const [linkCopied, setLinkCopied] = useState(false);
+    const [busyAccountId, setBusyAccountId] = useState(null);
     const [selectedSubjectId, setSelectedSubjectId] = useState("");
     const [subjectCode, setSubjectCode] = useState("");
     const [subjectName, setSubjectName] = useState("");
@@ -112,27 +119,131 @@ export default function StudentPage() {
         });
     }, []);
 
+    const applyGitHubStatus = useCallback((status) => {
+        const accounts = Array.isArray(status?.accounts) ? status.accounts : [];
+        const connected = Boolean(status?.connected) || accounts.length > 0;
+        const primary = accounts.find((acc) => acc.isPrimary) || accounts[0] || null;
+        const verifiedUsername = primary?.username || status?.username || "";
+
+        setGithubConnected(connected);
+        setGithubAccounts(accounts);
+        if (typeof status?.maxAccounts === "number") {
+            setMaxGitHubAccounts(status.maxAccounts);
+        }
+        if (verifiedUsername) {
+            setGithubUsername(verifiedUsername);
+        }
+        syncStoredStudent({
+            githubConnected: connected,
+            githubConnectedAt: primary?.connectedAt || status?.connectedAt || null,
+            githubAccounts: accounts,
+            ...(verifiedUsername ? { githubUsername: verifiedUsername } : {})
+        });
+    }, [syncStoredStudent]);
+
     const refreshGitHubStatus = useCallback(async () => {
         try {
             const status = await api.getGitHubStatus();
-            const connected = Boolean(status?.connected);
-            const verifiedUsername = status?.username || "";
-            setGithubConnected(connected);
-            setGithubConnectedAt(status?.connectedAt || null);
-            if (verifiedUsername) {
-                setGithubUsername(verifiedUsername);
-            }
-            syncStoredStudent({
-                githubConnected: connected,
-                githubConnectedAt: status?.connectedAt || null,
-                ...(verifiedUsername ? { githubUsername: verifiedUsername } : {})
-            });
+            applyGitHubStatus(status);
             return status;
         } catch (err) {
             console.error("Failed to fetch GitHub status:", err);
             return null;
         }
-    }, [syncStoredStudent]);
+    }, [applyGitHubStatus]);
+
+    const copyTextToClipboard = async (text) => {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(text);
+            return;
+        }
+        const area = document.createElement("textarea");
+        area.value = text;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand("copy");
+        document.body.removeChild(area);
+    };
+
+    const handleGenerateCopyLink = async () => {
+        try {
+            setIsGeneratingCopyLink(true);
+            setFormError("");
+            const { authorizationUrl, expiresAt } = await api.getGitHubConnectLink();
+            const initialIds = githubAccounts.map((acc) => acc.githubId);
+            setCopyLinkData({ url: authorizationUrl, expiresAt, initialIds });
+
+            try {
+                await copyTextToClipboard(authorizationUrl);
+                setLinkCopied(true);
+                showToast(
+                    "success",
+                    "One-time link copied! Paste it into the browser tab signed into your other GitHub account."
+                );
+                setTimeout(() => setLinkCopied(false), 3000);
+            } catch {
+                setLinkCopied(false);
+                showToast("success", "Connect link generated. Copy it from the box below.");
+            }
+        } catch (err) {
+            console.error("Generate GitHub copy link error:", err);
+            showToast("error", err.message || "Unable to generate connect link.");
+        } finally {
+            setIsGeneratingCopyLink(false);
+        }
+    };
+
+    const handleRecopyLink = async () => {
+        if (!copyLinkData?.url) return;
+        try {
+            await copyTextToClipboard(copyLinkData.url);
+            setLinkCopied(true);
+            showToast("success", "Connect link copied to clipboard.");
+            setTimeout(() => setLinkCopied(false), 3000);
+        } catch {
+            showToast("error", "Clipboard access blocked. Please select and copy the link manually.");
+        }
+    };
+
+    // Auto-refresh connected GitHub accounts when user switches back from another browser tab/profile.
+    useEffect(() => {
+        if (!copyLinkData) return;
+
+        let cancelled = false;
+        const checkLinkedAccount = async () => {
+            const status = await refreshGitHubStatus();
+            if (cancelled || !status) return;
+            const currentAccounts = Array.isArray(status.accounts) ? status.accounts : [];
+            const newlyAdded = currentAccounts.find(
+                (acc) => !copyLinkData.initialIds.includes(acc.githubId)
+            );
+            if (newlyAdded) {
+                setCopyLinkData(null);
+                showToast(
+                    "success",
+                    `GitHub account @${newlyAdded.username} connected successfully!`
+                );
+            }
+        };
+
+        const onFocus = () => checkLinkedAccount();
+        const onVisibility = () => {
+            if (document.visibilityState === "visible") {
+                checkLinkedAccount();
+            }
+        };
+
+        window.addEventListener("focus", onFocus);
+        document.addEventListener("visibilitychange", onVisibility);
+        return () => {
+            cancelled = true;
+            window.removeEventListener("focus", onFocus);
+            document.removeEventListener("visibilitychange", onVisibility);
+        };
+    }, [copyLinkData, refreshGitHubStatus, showToast]);
 
     const handleConnectGitHub = async () => {
         try {
@@ -147,19 +258,35 @@ export default function StudentPage() {
         }
     };
 
-    const handleDisconnectGitHub = async () => {
+    const handleSetPrimaryAccount = async (githubId) => {
         try {
-            setIsDisconnectingGitHub(true);
-            await api.disconnectGitHub();
-            setGithubConnected(false);
-            setGithubConnectedAt(null);
-            syncStoredStudent({ githubConnected: false, githubConnectedAt: null });
-            showToast("success", "GitHub account disconnected.");
+            setBusyAccountId(githubId);
+            const updatedStatus = await api.setPrimaryGitHubAccount(githubId);
+            applyGitHubStatus(updatedStatus);
+            const target = (updatedStatus?.accounts || []).find((a) => a.githubId === githubId);
+            showToast(
+                "success",
+                target ? `Primary GitHub account switched to @${target.username}.` : "Primary account updated."
+            );
         } catch (err) {
-            console.error("GitHub disconnect error:", err);
+            console.error("Set primary GitHub error:", err);
+            showToast("error", err.message || "Unable to update primary GitHub account.");
+        } finally {
+            setBusyAccountId(null);
+        }
+    };
+
+    const handleRemoveGitHubAccount = async (account) => {
+        try {
+            setBusyAccountId(account.githubId);
+            const updatedStatus = await api.removeGitHubAccount(account.githubId);
+            applyGitHubStatus(updatedStatus);
+            showToast("success", `Disconnected @${account.username}.`);
+        } catch (err) {
+            console.error("Remove GitHub account error:", err);
             showToast("error", err.message || "Unable to disconnect GitHub account.");
         } finally {
-            setIsDisconnectingGitHub(false);
+            setBusyAccountId(null);
         }
     };
 
@@ -193,9 +320,17 @@ export default function StudentPage() {
         if (!githubParam) return;
 
         if (githubParam === "connected") {
+            const linkedAccount = searchParams.get("account");
             refreshGitHubStatus().then((status) => {
-                const handle = status?.username ? `@${status.username}` : "your account";
-                showToast("success", `GitHub account connected (${handle}). Public repositories will be synced automatically.`);
+                const handle = linkedAccount
+                    ? `@${linkedAccount}`
+                    : status?.username
+                      ? `@${status.username}`
+                      : "your account";
+                showToast(
+                    "success",
+                    `GitHub account connected (${handle}). Public repositories from all connected accounts will be synced.`
+                );
             });
         } else if (githubParam === "error") {
             const reason = searchParams.get("reason") || "oauth_failed";
@@ -625,10 +760,10 @@ export default function StudentPage() {
                         </div>
 
                         <form onSubmit={handleGenerateRecord} className="panel-body" noValidate>
-                            {/* GitHub OAuth Connection Bar */}
+                            {/* GitHub OAuth Multi-Account Connection Bar */}
                             <div
                                 className={`github-connect-bar ${githubConnected ? "connected" : ""}`}
-                                aria-label="GitHub account connection"
+                                aria-label="Connected GitHub accounts"
                             >
                                 <div className="github-connect-info">
                                     <div className="github-connect-icon" aria-hidden="true">
@@ -642,12 +777,14 @@ export default function StudentPage() {
                                         <div className="github-connect-title">
                                             <span>
                                                 {githubConnected
-                                                    ? `GitHub connected as @${githubUsername}`
-                                                    : "Connect your GitHub account"}
+                                                    ? `${githubAccounts.length} GitHub ${
+                                                          githubAccounts.length === 1 ? "account" : "accounts"
+                                                      } connected`
+                                                    : "Connect your GitHub accounts"}
                                             </span>
                                             {githubConnected ? (
-                                                <span className="status-badge-success">
-                                                    Verified
+                                                <span className="status-badge-success tabular-nums">
+                                                    {githubAccounts.length} / {maxGitHubAccounts}
                                                 </span>
                                             ) : (
                                                 <span className="status-badge-warning">
@@ -657,64 +794,172 @@ export default function StudentPage() {
                                         </div>
                                         <p className="github-connect-desc">
                                             {githubConnected
-                                                ? `Only public repositories owned by @${githubUsername} are fetched.${
-                                                      githubConnectedAt
-                                                          ? ` Connected ${new Date(githubConnectedAt).toLocaleDateString("en-GB")}.`
-                                                          : ""
-                                                  }`
-                                                : "Authorize read-only access to fetch only your public repositories with higher rate limits."}
+                                                ? "Public repositories from all connected accounts are combined when matching experiments."
+                                                : "Authorize read-only access to fetch public repositories from one or more GitHub accounts."}
                                         </p>
                                     </div>
                                 </div>
 
                                 <div className="github-connect-actions">
-                                    {githubConnected ? (
+                                    {githubAccounts.length < maxGitHubAccounts && (
                                         <>
                                             <button
                                                 type="button"
                                                 className="btn btn-secondary btn-sm"
-                                                onClick={handleConnectGitHub}
-                                                disabled={isConnectingGitHub || isDisconnectingGitHub}
+                                                onClick={handleGenerateCopyLink}
+                                                disabled={isGeneratingCopyLink || isConnectingGitHub || Boolean(busyAccountId)}
+                                                title="Generate a one-time link to paste into another browser tab or profile"
                                             >
-                                                <RefreshCw
-                                                    size={14}
-                                                    className={isConnectingGitHub ? "animate-spin" : ""}
-                                                />
-                                                <span>Reconnect</span>
+                                                {isGeneratingCopyLink ? (
+                                                    <>
+                                                        <RefreshCw size={14} className="animate-spin" />
+                                                        <span>Creating link...</span>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <Copy size={14} />
+                                                        <span>Copy link</span>
+                                                    </>
+                                                )}
+                                            </button>
+
+                                            <button
+                                                type="button"
+                                                className={`btn btn-sm ${githubConnected ? "btn-secondary" : "btn-primary"}`}
+                                                onClick={handleConnectGitHub}
+                                                disabled={isConnectingGitHub || isGeneratingCopyLink || Boolean(busyAccountId)}
+                                            >
+                                                {isConnectingGitHub ? (
+                                                    <>
+                                                        <RefreshCw size={14} className="animate-spin" />
+                                                        <span>Redirecting...</span>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <Link2 size={14} />
+                                                        <span>
+                                                            {githubConnected ? "Add another account" : "Connect GitHub"}
+                                                        </span>
+                                                    </>
+                                                )}
+                                            </button>
+                                        </>
+                                    )}
+                                </div>
+
+                                {copyLinkData && (
+                                    <div className="github-copylink-box" role="status" aria-live="polite">
+                                        <div className="github-copylink-row">
+                                            <input
+                                                type="text"
+                                                className="github-copylink-input"
+                                                value={copyLinkData.url}
+                                                readOnly
+                                                onFocus={(e) => e.target.select()}
+                                                aria-label="One-time GitHub connect link"
+                                            />
+                                            <button
+                                                type="button"
+                                                className="btn btn-primary btn-xs"
+                                                onClick={handleRecopyLink}
+                                            >
+                                                {linkCopied ? <Check size={12} /> : <Copy size={12} />}
+                                                <span>{linkCopied ? "Copied" : "Copy"}</span>
                                             </button>
                                             <button
                                                 type="button"
-                                                className="btn btn-danger-outline btn-sm"
-                                                onClick={handleDisconnectGitHub}
-                                                disabled={isDisconnectingGitHub || isConnectingGitHub}
+                                                className="btn btn-secondary btn-xs"
+                                                onClick={async () => {
+                                                    const status = await refreshGitHubStatus();
+                                                    const currentAccounts = Array.isArray(status?.accounts) ? status.accounts : [];
+                                                    const newlyAdded = currentAccounts.find(
+                                                        (acc) => !copyLinkData.initialIds.includes(acc.githubId)
+                                                    );
+                                                    if (newlyAdded) {
+                                                        setCopyLinkData(null);
+                                                        showToast("success", `GitHub account @${newlyAdded.username} connected!`);
+                                                    } else {
+                                                        showToast("error", "No new GitHub account detected yet. Complete authorization in the other tab first.");
+                                                    }
+                                                }}
                                             >
-                                                <Unlink size={14} />
-                                                <span>
-                                                    {isDisconnectingGitHub ? "Disconnecting..." : "Disconnect"}
-                                                </span>
+                                                <RefreshCw size={12} />
+                                                <span>Check status</span>
                                             </button>
-                                        </>
-                                    ) : (
-                                        <button
-                                            type="button"
-                                            className="btn btn-primary btn-sm"
-                                            onClick={handleConnectGitHub}
-                                            disabled={isConnectingGitHub}
-                                        >
-                                            {isConnectingGitHub ? (
-                                                <>
-                                                    <RefreshCw size={14} className="animate-spin" />
-                                                    <span>Redirecting...</span>
-                                                </>
-                                            ) : (
-                                                <>
-                                                    <Link2 size={14} />
-                                                    <span>Connect GitHub</span>
-                                                </>
-                                            )}
-                                        </button>
-                                    )}
-                                </div>
+                                            <button
+                                                type="button"
+                                                className="btn btn-ghost btn-xs"
+                                                onClick={() => setCopyLinkData(null)}
+                                                aria-label="Dismiss connect link"
+                                            >
+                                                <X size={13} />
+                                            </button>
+                                        </div>
+                                        <p className="github-copylink-hint">
+                                            Paste this one-time link into the browser tab, profile, or incognito window signed into your other GitHub account. Expires in 10 minutes — this dashboard refreshes automatically when you switch back.
+                                        </p>
+                                    </div>
+                                )}
+
+                                {githubAccounts.length > 0 && (
+                                    <div className="github-accounts-list">
+                                        {githubAccounts.map((acc) => {
+                                            const isBusy = busyAccountId === acc.githubId;
+                                            return (
+                                                <div key={acc.githubId} className="github-account-row">
+                                                    <div className="github-account-meta">
+                                                        {acc.avatarUrl && (
+                                                            <img
+                                                                src={acc.avatarUrl}
+                                                                alt=""
+                                                                className="github-account-avatar"
+                                                            />
+                                                        )}
+                                                        <span className="github-account-handle">
+                                                            @{acc.username}
+                                                        </span>
+                                                        {acc.isPrimary && (
+                                                            <span className="badge badge-primary">Primary</span>
+                                                        )}
+                                                        {acc.connectedAt && (
+                                                            <span className="github-account-date">
+                                                                Connected {new Date(acc.connectedAt).toLocaleDateString("en-GB")}
+                                                            </span>
+                                                        )}
+                                                    </div>
+
+                                                    <div className="github-account-actions">
+                                                        {!acc.isPrimary && (
+                                                            <button
+                                                                type="button"
+                                                                className="btn btn-secondary btn-xs"
+                                                                onClick={() => handleSetPrimaryAccount(acc.githubId)}
+                                                                disabled={isBusy || isConnectingGitHub}
+                                                            >
+                                                                {isBusy ? "Saving..." : "Set primary"}
+                                                            </button>
+                                                        )}
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-danger-outline btn-xs"
+                                                            onClick={() => handleRemoveGitHubAccount(acc)}
+                                                            disabled={isBusy || isConnectingGitHub}
+                                                            aria-label={`Disconnect @${acc.username}`}
+                                                        >
+                                                            <Unlink size={12} />
+                                                            <span>{isBusy ? "Removing..." : "Remove"}</span>
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                        {githubAccounts.length < maxGitHubAccounts && (
+                                            <p className="github-multi-hint">
+                                                To add a different account, switch to it on github.com before clicking &ldquo;Add another account&rdquo;.
+                                            </p>
+                                        )}
+                                    </div>
+                                )}
                             </div>
 
                             {formError && (
@@ -780,7 +1025,9 @@ export default function StudentPage() {
                                     />
                                     <span className="input-hint">
                                         {githubConnected
-                                            ? "Locked to your verified GitHub OAuth account. Only public repositories are fetched."
+                                            ? githubAccounts.length > 1
+                                                ? `Primary account shown. Public repos from all ${githubAccounts.length} connected accounts are matched.`
+                                                : "Primary verified GitHub account. You can add additional accounts above."
                                             : "Public repositories on this account will be matched to course experiments."}
                                     </span>
                                 </div>

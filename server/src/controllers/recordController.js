@@ -3,9 +3,14 @@ const Subject = require("../models/Subject");
 const Experiment = require("../models/Experiment");
 
 const {
-    getUserRepositories,
-    decryptToken
+    getUserRepositories
 } = require("../services/githubService");
+
+const {
+    getNormalizedAccounts,
+    syncLegacyFieldsFromAccounts,
+    fetchCombinedRepositoriesForStudent
+} = require("./githubController");
 
 const {
     matchExperimentsWithRepositories
@@ -61,27 +66,67 @@ const generateRecord = async (req, res) => {
         });
 
 
-        // 4. Fetch public GitHub repositories (use student's connected OAuth account when available)
+        // 4. Fetch public GitHub repositories across ALL connected OAuth accounts when available
         const forceRefresh = req.body.forceRefresh === true;
 
         let effectiveGithubUsername = githubUsername.trim();
-        let accessToken = null;
+        let repositories = [];
 
         if (req.student?.studentId) {
             const studentDoc = await Student.findById(req.student.studentId).select(
-                "+githubAccessToken"
+                "+githubAccessToken +githubAccounts.accessToken"
             );
 
-            if (studentDoc?.githubConnected && studentDoc.githubUsername) {
-                effectiveGithubUsername = studentDoc.githubUsername;
-                accessToken = decryptToken(studentDoc.githubAccessToken);
-            }
-        }
+            const connectedAccounts = studentDoc ? getNormalizedAccounts(studentDoc) : [];
 
-        const repositories = await getUserRepositories(
-            effectiveGithubUsername,
-            { forceRefresh, accessToken }
-        );
+            if (connectedAccounts.length > 0) {
+                const primary =
+                    connectedAccounts.find((acc) => acc.isPrimary) || connectedAccounts[0];
+                effectiveGithubUsername = primary.username;
+
+                const {
+                    repositories: combinedRepos,
+                    invalidAccountIds,
+                    accountErrors
+                } = await fetchCombinedRepositoriesForStudent(studentDoc, {
+                    forceRefresh
+                });
+
+                if (invalidAccountIds.length > 0) {
+                    const remaining = connectedAccounts.filter(
+                        (acc) => !invalidAccountIds.includes(acc.githubId)
+                    );
+                    syncLegacyFieldsFromAccounts(studentDoc, remaining);
+                    await studentDoc.save();
+                }
+
+                if (combinedRepos.length === 0 && accountErrors.length > 0) {
+                    const status = invalidAccountIds.length > 0 ? 401 : 500;
+                    return res.status(status).json({
+                        success: false,
+                        message: accountErrors[0].message
+                    });
+                }
+
+                repositories = combinedRepos;
+            } else {
+                const publicRepos = await getUserRepositories(effectiveGithubUsername, {
+                    forceRefresh
+                });
+                repositories = publicRepos.map((repo) => ({
+                    ...repo,
+                    ownerUsername: effectiveGithubUsername
+                }));
+            }
+        } else {
+            const publicRepos = await getUserRepositories(effectiveGithubUsername, {
+                forceRefresh
+            });
+            repositories = publicRepos.map((repo) => ({
+                ...repo,
+                ownerUsername: effectiveGithubUsername
+            }));
+        }
 
         // 5. Match experiments with repositories
         const matchedExperiments =

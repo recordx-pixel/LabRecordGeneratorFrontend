@@ -235,6 +235,22 @@ export const getGitHubConnectUrl = async () => {
     return data.authorizationUrl;
 };
 
+export const getGitHubConnectLink = async () => {
+    const response = await fetch(`${BASE_URL}/github/connect?mode=link`, {
+        headers: getStudentHeaders()
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success || !data.authorizationUrl) {
+        throw new Error(data.message || "Failed to generate GitHub connect link");
+    }
+
+    return {
+        authorizationUrl: data.authorizationUrl,
+        expiresAt: data.expiresAt || null
+    };
+};
+
 export const getGitHubStatus = async () => {
     const response = await fetch(`${BASE_URL}/github/status`, {
         headers: getStudentHeaders()
@@ -260,6 +276,40 @@ export const getGitHubRepositories = async (forceRefresh = false) => {
     }
 
     return data;
+};
+
+export const setPrimaryGitHubAccount = async (githubId) => {
+    const response = await fetch(
+        `${BASE_URL}/github/accounts/${encodeURIComponent(githubId)}/primary`,
+        {
+            method: "POST",
+            headers: getStudentHeaders()
+        }
+    );
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to set primary GitHub account");
+    }
+
+    return data.github;
+};
+
+export const removeGitHubAccount = async (githubId) => {
+    const response = await fetch(
+        `${BASE_URL}/github/accounts/${encodeURIComponent(githubId)}`,
+        {
+            method: "DELETE",
+            headers: getStudentHeaders()
+        }
+    );
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to disconnect GitHub account");
+    }
+
+    return data.github;
 };
 
 export const disconnectGitHub = async () => {

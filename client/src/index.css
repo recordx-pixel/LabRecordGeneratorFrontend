@@ -1571,6 +1571,112 @@ textarea:focus-visible,
     cursor: default;
 }
 
+/* Connected GitHub Accounts List */
+.github-accounts-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border-subtle);
+    width: 100%;
+}
+
+.github-connect-bar.connected .github-accounts-list {
+    border-top-color: var(--success-border);
+}
+
+.github-account-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 0.7rem;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-color);
+    flex-wrap: wrap;
+}
+
+.github-account-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-width: 0;
+    flex-wrap: wrap;
+}
+
+.github-account-avatar {
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-full);
+    object-fit: cover;
+    border: 1px solid var(--border-color);
+    flex-shrink: 0;
+}
+
+.github-account-handle {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--text-main);
+    font-family: var(--font-mono);
+}
+
+.github-account-date {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+}
+
+.github-account-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.github-multi-hint {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    margin-top: 0.35rem;
+}
+
+.github-copylink-box {
+    width: 100%;
+    margin-top: 0.65rem;
+    padding: 0.75rem 0.85rem;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    border: 1px dashed var(--primary-border);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.github-copylink-row {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.github-copylink-input {
+    flex: 1;
+    min-width: 180px;
+    height: 32px;
+    padding: 0 0.6rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface-subtle);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+}
+
+.github-copylink-hint {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    line-height: 1.4;
+}
+
 /* Mismatch Callout Banner */
 .mismatch-banner {
     display: flex;

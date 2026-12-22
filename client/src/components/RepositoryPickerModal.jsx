@@ -59,6 +59,7 @@ export default function RepositoryPickerModal({
             return (
                 (repo.name || "").toLowerCase().includes(q) ||
                 (repo.fullName || "").toLowerCase().includes(q) ||
+                (repo.ownerUsername || "").toLowerCase().includes(q) ||
                 (repo.description || "").toLowerCase().includes(q) ||
                 (repo.language || "").toLowerCase().includes(q)
             );
@@ -205,6 +206,9 @@ export default function RepositoryPickerModal({
                                         <div className="repo-picker-item-title">
                                             <GitFork size={13} className="text-muted" />
                                             <span className="repo-picker-name">{repo.name}</span>
+                                            {repo.ownerUsername && (
+                                                <span className="badge-code">@{repo.ownerUsername}</span>
+                                            )}
                                             {isCurrent && (
                                                 <span className="badge badge-primary">
                                                     <Check size={11} /> Selected

@@ -51,6 +51,41 @@ const studentSchema = new mongoose.Schema(
             select: false
         },
 
+        githubAccounts: {
+            type: [
+                {
+                    githubId: {
+                        type: String,
+                        required: true,
+                        trim: true
+                    },
+                    username: {
+                        type: String,
+                        required: true,
+                        trim: true
+                    },
+                    avatarUrl: {
+                        type: String,
+                        trim: true,
+                        default: ""
+                    },
+                    connectedAt: {
+                        type: Date,
+                        default: Date.now
+                    },
+                    isPrimary: {
+                        type: Boolean,
+                        default: false
+                    },
+                    accessToken: {
+                        type: String,
+                        select: false
+                    }
+                }
+            ],
+            default: []
+        },
+
         githubOAuthStateHash: {
             type: String,
             select: false
@@ -58,6 +93,13 @@ const studentSchema = new mongoose.Schema(
 
         githubOAuthStateExpiresAt: {
             type: Date,
+            select: false
+        },
+
+        githubOAuthMode: {
+            type: String,
+            enum: ["redirect", "copy_link"],
+            default: "redirect",
             select: false
         },
 
