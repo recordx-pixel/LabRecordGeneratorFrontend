@@ -1,33 +1,52 @@
 
+const nodemailer = require("nodemailer");
+
 const sendVerificationEmail = async ({
     email,
     studentName,
     token
 }) => {
-    const apiKey = process.env.BREVO_API_KEY;
-    const mailFrom = process.env.MAIL_FROM;
-    const clientUrl = process.env.CLIENT_URL;
+    const {
+        SMTP_HOST,
+        SMTP_PORT,
+        SMTP_USER,
+        SMTP_PASS,
+        MAIL_FROM,
+        CLIENT_URL
+    } = process.env;
 
-    if (!apiKey || !mailFrom || !clientUrl) {
+    if (
+        !SMTP_HOST ||
+        !SMTP_PORT ||
+        !SMTP_USER ||
+        !SMTP_PASS ||
+        !MAIL_FROM ||
+        !CLIENT_URL
+    ) {
         throw new Error(
-            "Missing BREVO_API_KEY, MAIL_FROM, or CLIENT_URL"
+            "Missing SMTP or email configuration environment variables"
         );
     }
 
-    // Supports: RecordX <verified-sender@example.com>
-    const match = mailFrom.match(/^\s*(.*?)\s*<([^<>]+)>\s*$/);
+    // Parse sender information.
+    const match = MAIL_FROM.match(/^\s*(.*?)\s*<([^<>]+)>\s*$/);
 
     const sender = {
         name: match ? match[1].trim() : "RecordX",
-        email: match ? match[2].trim() : mailFrom.trim()
+        email: match ? match[2].trim() : MAIL_FROM.trim()
     };
 
+    // Generate verification URL.
     const verificationUrl = new URL(
         "/verify-email",
-        clientUrl
+        CLIENT_URL
     );
+
     verificationUrl.searchParams.set("token", token);
 
+    const link = verificationUrl.toString();
+
+    // Escape HTML to prevent HTML injection.
     const escapeHtml = (value) =>
         String(value || "").replace(/[&<>"']/g, (char) => ({
             "&": "&amp;",
@@ -38,64 +57,78 @@ const sendVerificationEmail = async ({
         })[char]);
 
     const safeName = escapeHtml(studentName || "Student");
-    const link = verificationUrl.toString();
 
-    const response = await fetch(
-        "https://api.brevo.com/v3/smtp/email",
-        {
-            method: "POST",
-            headers: {
-                "accept": "application/json",
-                "api-key": apiKey,
-                "content-type": "application/json"
-            },
-            body: JSON.stringify({
-                sender,
-                to: [{
-                    email,
-                    name: studentName || "Student"
-                }],
-                subject: "Verify your RecordX account",
-                htmlContent: `
-                    <div style="font-family:Arial,sans-serif;line-height:1.6">
-                        <h2>Welcome to RecordX, ${safeName}!</h2>
-                        <p>Please verify your email address to activate your account.</p>
-                        <p>
-                            <a href="${link}"
-                               style="display:inline-block;padding:12px 20px;
-                               background:#2563eb;color:#fff;text-decoration:none;
-                               border-radius:6px">
-                                Verify Email Address
-                            </a>
-                        </p>
-                        <p>This link expires in 24 hours.</p>
-                        <p>If you did not register, ignore this email.</p>
-                    </div>
-                `,
-                textContent:
-                    `Welcome to RecordX, ${studentName || "Student"}!\n\n` +
-                    `Verify your email: ${link}\n\n` +
-                    "This link expires in 24 hours."
-            })
+    // Configure Brevo SMTP.
+    const transporter = nodemailer.createTransport({
+        host: SMTP_HOST,
+        port: Number(SMTP_PORT),
+        secure: Number(SMTP_PORT) === 465,
+        auth: {
+            user: SMTP_USER,
+            pass: SMTP_PASS
         }
-    );
+    });
 
-    if (!response.ok) {
-        const details = await response.text();
+    // Send verification email.
+    try {
+        const info = await transporter.sendMail({
+            from: {
+                name: sender.name,
+                address: sender.email
+            },
+            to: email,
+            subject: "Verify your RecordX account",
 
-        // Do not log API keys or verification tokens.
+            html: `
+                <div style="font-family:Arial,sans-serif;line-height:1.6">
+                    <h2>Welcome to RecordX, ${safeName}!</h2>
+
+                    <p>
+                        Please verify your email address
+                        to activate your account.
+                    </p>
+
+                    <p>
+                        <a href="${link}"
+                           style="display:inline-block;
+                           padding:12px 20px;
+                           background:#2563eb;
+                           color:#fff;
+                           text-decoration:none;
+                           border-radius:6px">
+                            Verify Email Address
+                        </a>
+                    </p>
+
+                    <p>This link expires in 24 hours.</p>
+
+                    <p>If you did not register, ignore this email.</p>
+                </div>
+            `,
+
+            text:
+                `Welcome to RecordX, ${studentName || "Student"}!\n\n` +
+                `Verify your email: ${link}\n\n` +
+                "This link expires in 24 hours."
+        });
+
+        console.log(
+            "Verification email accepted by SMTP:",
+            info.messageId
+        );
+
+    } catch (error) {
         console.error(
-            "Brevo send failed:",
-            response.status,
-            details.slice(0, 1000)
+            "Brevo SMTP send failed:",
+            error.code || error.name,
+            error.responseCode || "",
+            error.message
         );
 
         throw new Error(
-            `Brevo could not send the verification email (HTTP ${response.status})`
+            "Brevo SMTP could not send the verification email."
         );
     }
-
-    console.log("Verification email accepted by Brevo.");
 };
 
 module.exports = { sendVerificationEmail };
