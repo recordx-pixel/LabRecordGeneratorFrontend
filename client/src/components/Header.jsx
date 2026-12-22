@@ -1,8 +1,17 @@
 import React from "react";
 import { Shield, Menu } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
+import ReportBugButton from "./ReportBugButton";
 
 export default function Header({ title = "Catalog Administration", subtitle, onOpenMenu }) {
+    let adminName = "Administrator";
+    try {
+        const stored = JSON.parse(localStorage.getItem("recordx_admin_user") || "null");
+        if (stored?.username) adminName = stored.username;
+    } catch {
+        // Ignore parse error
+    }
+
     return (
         <header className="main-header">
             <div className="header-left">
@@ -21,6 +30,7 @@ export default function Header({ title = "Catalog Administration", subtitle, onO
             </div>
 
             <div className="header-actions">
+                <ReportBugButton role="admin" reporterName={adminName} />
                 <ThemeToggle />
                 <span className="badge badge-admin">
                     <Shield size={13} />

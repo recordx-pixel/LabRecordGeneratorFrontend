@@ -15,6 +15,7 @@ import {
     Mail
 } from "lucide-react";
 import ThemeToggle from "../components/ThemeToggle";
+import ReportBugButton from "../components/ReportBugButton";
 import {
     getGoogleAuthUrl,
     exchangeGoogleAuthCode,
@@ -456,6 +457,10 @@ function AdminLoginPage() {
                         </div>
                         <span>RecordX</span>
                     </div>
+                    <ReportBugButton
+                        role={role === "admin" ? "admin" : "guest"}
+                        reporterEmail={role === "student" ? email : ""}
+                    />
                     <ThemeToggle />
                 </div>
 

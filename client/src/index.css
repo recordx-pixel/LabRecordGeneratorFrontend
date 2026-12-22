@@ -3162,7 +3162,22 @@ textarea:focus-visible,
     }
 }
 
+.report-bug-trigger {
+    height: 36px;
+}
+
+.report-bug-textarea {
+    height: auto;
+    min-height: 96px;
+    padding: 0.65rem 0.8rem;
+    resize: vertical;
+    line-height: 1.5;
+}
+
 @media (max-width: 560px) {
+    .report-bug-label {
+        display: none;
+    }
     .summary-strip {
         grid-template-columns: 1fr 1fr;
         gap: 0.65rem;

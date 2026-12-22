@@ -25,6 +25,7 @@ import RecordPreview from "../components/RecordPreview";
 import SubjectSelectDropdown from "../components/SubjectSelectDropdown";
 import Toast from "../components/Toast";
 import ThemeToggle from "../components/ThemeToggle";
+import ReportBugButton from "../components/ReportBugButton";
 import * as api from "../services/api";
 
 function getInitials(name, fallback = "ST") {
@@ -669,6 +670,12 @@ export default function StudentPage() {
                     </div>
 
                     <div className="header-actions">
+                        <ReportBugButton
+                            role="student"
+                            reporterName={displayName}
+                            reporterEmail={savedStudentUser?.email || ""}
+                            subjectCode={subjectCode}
+                        />
                         <ThemeToggle />
                     </div>
                 </header>

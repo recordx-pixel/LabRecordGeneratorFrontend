@@ -1,6 +1,83 @@
 
 const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
+export const submitBugReport = async (payload) => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 20000);
+
+    try {
+        const response = await fetch(`${BASE_URL}/support/bug-report`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify(payload),
+            signal: controller.signal
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+            throw new Error(data.message || "Failed to submit bug report");
+        }
+
+        return data;
+    } catch (err) {
+        if (err?.name === "AbortError") {
+            throw new Error("Request timed out. Please try again.");
+        }
+        throw err;
+    } finally {
+        clearTimeout(timeoutId);
+    }
+};
+
+export const getBugReports = async (status = "all") => {
+    const query = status && status !== "all" ? `?status=${encodeURIComponent(status)}` : "";
+    const response = await fetch(`${BASE_URL}/support/bug-reports${query}`, {
+        headers: getAdminHeaders()
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to load bug reports");
+    }
+
+    return {
+        reports: Array.isArray(data.reports) ? data.reports : [],
+        counts: data.counts || { total: 0, open: 0, in_progress: 0, resolved: 0 }
+    };
+};
+
+export const updateBugReport = async (reportId, updates) => {
+    const response = await fetch(`${BASE_URL}/support/bug-reports/${reportId}`, {
+        method: "PATCH",
+        headers: getAdminHeaders(true),
+        body: JSON.stringify(updates)
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to update bug report");
+    }
+
+    return data.report;
+};
+
+export const deleteBugReport = async (reportId) => {
+    const response = await fetch(`${BASE_URL}/support/bug-reports/${reportId}`, {
+        method: "DELETE",
+        headers: getAdminHeaders()
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to delete bug report");
+    }
+
+    return data;
+};
+
 export const verifyEmail = async (token) => {
     const response = await fetch(
         `${BASE_URL}/auth/student/verify-email?token=${encodeURIComponent(token)}`

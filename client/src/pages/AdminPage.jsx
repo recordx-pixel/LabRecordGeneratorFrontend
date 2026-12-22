@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { BookOpen, FlaskConical, Link2 } from "lucide-react";
+import { BookOpen, FlaskConical, Bug } from "lucide-react";
 import Sidebar from "../components/Sidebar";
 import Header from "../components/Header";
 import SubjectList from "../components/SubjectList";
 import ExperimentList from "../components/ExperimentList";
+import BugReportList from "../components/BugReportList";
 import SubjectFormModal from "../components/SubjectFormModal";
 import DeleteConfirmation from "../components/DeleteConfirmation";
 import Toast from "../components/Toast";
@@ -28,6 +29,11 @@ export default function AdminPage() {
     const [editingExperiment, setEditingExperiment] = useState(null);
     const [deletingExperiment, setDeletingExperiment] = useState(null);
     const [isDeleting, setIsDeleting] = useState(false);
+
+    const [bugReports, setBugReports] = useState([]);
+    const [bugCounts, setBugCounts] = useState({ total: 0, open: 0, in_progress: 0, resolved: 0 });
+    const [loadingBugs, setLoadingBugs] = useState(false);
+    const [deletingBugReport, setDeletingBugReport] = useState(null);
 
     const [toast, setToast] = useState({ type: "", message: "" });
 
@@ -79,8 +85,23 @@ export default function AdminPage() {
         }
     };
 
+    const fetchBugReports = async () => {
+        try {
+            setLoadingBugs(true);
+            const data = await api.getBugReports("all");
+            setBugReports(data.reports);
+            setBugCounts(data.counts);
+        } catch (error) {
+            console.error("Failed to fetch bug reports:", error);
+            showToast("error", error.message || "Failed to load bug reports.");
+        } finally {
+            setLoadingBugs(false);
+        }
+    };
+
     useEffect(() => {
         fetchSubjects();
+        fetchBugReports();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -183,7 +204,34 @@ export default function AdminPage() {
         }
     };
 
-    const linkedRepoCount = experiments.filter((e) => Boolean(e.githubUrl?.trim())).length;
+    const handleUpdateBugReport = async (reportId, updates) => {
+        try {
+            const updated = await api.updateBugReport(reportId, updates);
+            showToast("success", "Bug report updated.");
+            await fetchBugReports();
+            return updated;
+        } catch (error) {
+            console.error(error);
+            showToast("error", error.message || "Failed to update bug report.");
+            return null;
+        }
+    };
+
+    const handleDeleteBugReportConfirm = async () => {
+        if (!deletingBugReport?._id) return;
+        try {
+            setIsDeleting(true);
+            await api.deleteBugReport(deletingBugReport._id);
+            showToast("success", "Bug report deleted.");
+            setDeletingBugReport(null);
+            await fetchBugReports();
+        } catch (error) {
+            console.error(error);
+            showToast("error", error.message || "Failed to delete bug report.");
+        } finally {
+            setIsDeleting(false);
+        }
+    };
 
     return (
         <div className="app-container">
@@ -192,14 +240,25 @@ export default function AdminPage() {
                 setActiveTab={setActiveTab}
                 subjectCount={subjects.length}
                 experimentCount={experiments.length}
+                openBugCount={bugCounts.open}
                 isOpen={mobileMenuOpen}
                 onClose={() => setMobileMenuOpen(false)}
             />
 
             <div className="app-main-wrapper">
                 <Header
-                    title={activeTab === "subjects" ? "Subjects Catalog" : "Experiments Manager"}
-                    subtitle="Manage course subjects, experiment entries, and GitHub reference links."
+                    title={
+                        activeTab === "subjects"
+                            ? "Subjects Catalog"
+                            : activeTab === "experiments"
+                              ? "Experiments Manager"
+                              : "Bug Reports"
+                    }
+                    subtitle={
+                        activeTab === "bugs"
+                            ? "Review, triage, and resolve issues reported by students."
+                            : "Manage course subjects, experiment entries, and GitHub reference links."
+                    }
                     onOpenMenu={() => setMobileMenuOpen(true)}
                 />
 
@@ -239,11 +298,11 @@ export default function AdminPage() {
                         </div>
                         <div className="summary-item">
                             <span className="summary-label">
-                                <Link2 size={13} />
-                                Repositories Linked
+                                <Bug size={13} />
+                                Open Bugs
                             </span>
-                            <span className="summary-value success">
-                                {linkedRepoCount} / {experiments.length}
+                            <span className={`summary-value ${bugCounts.open > 0 ? "warning" : "success"}`}>
+                                {bugCounts.open}
                             </span>
                         </div>
                     </section>
@@ -259,7 +318,7 @@ export default function AdminPage() {
                             onManageExperiments={() => setActiveTab("experiments")}
                             isLoading={loadingSubjects}
                         />
-                    ) : (
+                    ) : activeTab === "experiments" ? (
                         <ExperimentList
                             subjects={subjects}
                             selectedSubject={selectedSubject}
@@ -271,6 +330,15 @@ export default function AdminPage() {
                             onDeleteExperiment={(exp) => setDeletingExperiment(exp)}
                             editingExperiment={editingExperiment}
                             setEditingExperiment={setEditingExperiment}
+                        />
+                    ) : (
+                        <BugReportList
+                            reports={bugReports}
+                            counts={bugCounts}
+                            isLoading={loadingBugs}
+                            onRefresh={fetchBugReports}
+                            onUpdateReport={handleUpdateBugReport}
+                            onDeleteReport={(report) => setDeletingBugReport(report)}
                         />
                     )}
 
@@ -308,6 +376,17 @@ export default function AdminPage() {
                         confirmLabel="Delete Experiment"
                         onConfirm={handleDeleteExperimentConfirm}
                         onCancel={() => setDeletingExperiment(null)}
+                        isDeleting={isDeleting}
+                    />
+
+                    <DeleteConfirmation
+                        isOpen={Boolean(deletingBugReport)}
+                        title="Delete Bug Report"
+                        itemName={deletingBugReport?.title}
+                        description="This bug report will be permanently removed from the admin console."
+                        confirmLabel="Delete Report"
+                        onConfirm={handleDeleteBugReportConfirm}
+                        onCancel={() => setDeletingBugReport(null)}
                         isDeleting={isDeleting}
                     />
                 </main>

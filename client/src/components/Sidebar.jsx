@@ -1,12 +1,13 @@
 import React from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { BookOpen, FlaskConical, GraduationCap, LogOut, X } from "lucide-react";
+import { BookOpen, FlaskConical, GraduationCap, LogOut, X, Bug } from "lucide-react";
 
 export default function Sidebar({
     activeTab = "subjects",
     setActiveTab,
     subjectCount = 0,
     experimentCount = 0,
+    openBugCount = 0,
     isOpen = false,
     onClose
 }) {
@@ -84,6 +85,17 @@ export default function Sidebar({
                             <span>Experiments</span>
                         </span>
                         <span className="nav-count">{experimentCount}</span>
+                    </button>
+                    <button
+                        type="button"
+                        className={`nav-item ${activeTab === "bugs" ? "active" : ""}`}
+                        onClick={() => handleSelectTab("bugs")}
+                    >
+                        <span className="nav-item-main">
+                            <Bug size={16} />
+                            <span>Bug Reports</span>
+                        </span>
+                        <span className="nav-count">{openBugCount}</span>
                     </button>
 
                     <div className="nav-section-title" style={{ marginTop: "0.75rem" }}>
