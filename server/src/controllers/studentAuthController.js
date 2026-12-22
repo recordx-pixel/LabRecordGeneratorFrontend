@@ -4,7 +4,11 @@ const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 
 const Student = require("../models/Student");
-const { sendVerificationEmail } = require("../services/emailService");
+const {
+    sendVerificationEmail,
+    isEmailServiceConfigured,
+    getMissingEmailEnvVars
+} = require("../services/emailService");
 
 const studentRegister = async (req, res) => {
     try {
@@ -46,14 +50,14 @@ const studentRegister = async (req, res) => {
             });
         }
 
-        if (
-            !process.env.BREVO_API_KEY ||
-            !process.env.MAIL_FROM ||
-            !process.env.CLIENT_URL
-        ) {
+        if (!isEmailServiceConfigured()) {
+            console.error(
+                "Student registration blocked; missing/invalid email env vars:",
+                getMissingEmailEnvVars().join(", ")
+            );
             return res.status(500).json({
                 success: false,
-                message: "Brevo email service is not configured"
+                message: "Email service is not configured on the server"
             });
         }
 
@@ -62,10 +66,9 @@ const studentRegister = async (req, res) => {
                 { registerNumber: normalizedRegisterNumber },
                 { email: normalizedEmail }
             ]
-        });
+        }).select("+passwordHash +emailVerificationTokenHash +emailVerificationExpiresAt");
 
         let student;
-        let isNewStudent = false;
 
         if (existingStudent) {
             if (existingStudent.emailVerified) {
@@ -99,6 +102,17 @@ const studentRegister = async (req, res) => {
                 });
             }
 
+            // Snapshot previous fields so failed SMTP delivery leaves DB consistent.
+            const previousState = {
+                studentName: existingStudent.studentName,
+                githubUsername: existingStudent.githubUsername,
+                email: existingStudent.email,
+                passwordHash: existingStudent.passwordHash,
+                emailVerified: existingStudent.emailVerified,
+                emailVerificationTokenHash: existingStudent.emailVerificationTokenHash,
+                emailVerificationExpiresAt: existingStudent.emailVerificationExpiresAt
+            };
+
             const passwordHash = await bcrypt.hash(password, 12);
             const verificationToken = crypto.randomBytes(32).toString("hex");
             const verificationTokenHash = crypto
@@ -126,15 +140,32 @@ const studentRegister = async (req, res) => {
                     token: verificationToken
                 });
             } catch (emailError) {
-                console.error("Verification email sending failed:", emailError.message);
+                try {
+                    existingStudent.studentName = previousState.studentName;
+                    existingStudent.githubUsername = previousState.githubUsername;
+                    existingStudent.email = previousState.email;
+                    existingStudent.passwordHash = previousState.passwordHash;
+                    existingStudent.emailVerified = previousState.emailVerified;
+                    existingStudent.emailVerificationTokenHash = previousState.emailVerificationTokenHash;
+                    existingStudent.emailVerificationExpiresAt = previousState.emailVerificationExpiresAt;
+                    await existingStudent.save();
+                } catch (rollbackError) {
+                    console.error("Failed to rollback unverified student update:", rollbackError.message);
+                }
+
+                console.error("Verification email sending failed (resend):", {
+                    studentId: student._id.toString(),
+                    error: emailError.message
+                });
 
                 return res.status(502).json({
                     success: false,
-                    message: `Unable to send verification email: ${emailError.message || "Check your email configuration and try again."}`
+                    message:
+                        emailError.message ||
+                        "Unable to send verification email. Please try again later."
                 });
             }
         } else {
-            isNewStudent = true;
             const passwordHash = await bcrypt.hash(password, 12);
             const verificationToken = crypto.randomBytes(32).toString("hex");
             const verificationTokenHash = crypto
@@ -162,12 +193,22 @@ const studentRegister = async (req, res) => {
                     token: verificationToken
                 });
             } catch (emailError) {
-                await Student.deleteOne({ _id: student._id });
-                console.error("Verification email sending failed:", emailError.message);
+                try {
+                    await Student.deleteOne({ _id: student._id });
+                } catch (cleanupError) {
+                    console.error("Failed to delete student after email failure:", cleanupError.message);
+                }
+
+                console.error("Verification email sending failed (new):", {
+                    studentId: student._id.toString(),
+                    error: emailError.message
+                });
 
                 return res.status(502).json({
                     success: false,
-                    message: `Unable to send verification email: ${emailError.message || "Check your email configuration and try again."}`
+                    message:
+                        emailError.message ||
+                        "Unable to send verification email. Please try again later."
                 });
             }
         }
@@ -236,8 +277,9 @@ const verifyStudentEmail = async (req, res) => {
             });
         }
 
+        // Fail closed when expiry timestamp is missing or past.
         if (
-            student.emailVerificationExpiresAt &&
+            !student.emailVerificationExpiresAt ||
             student.emailVerificationExpiresAt.getTime() <= Date.now()
         ) {
             return res.status(400).json({
@@ -246,10 +288,28 @@ const verifyStudentEmail = async (req, res) => {
             });
         }
 
-        student.emailVerified = true;
-        student.emailVerificationTokenHash = undefined;
-        student.emailVerificationExpiresAt = undefined;
-        await student.save();
+        const verifiedStudent = await Student.findOneAndUpdate(
+            {
+                _id: student._id,
+                emailVerificationTokenHash: tokenHash,
+                emailVerificationExpiresAt: { $gt: new Date() }
+            },
+            {
+                $set: { emailVerified: true },
+                $unset: {
+                    emailVerificationTokenHash: 1,
+                    emailVerificationExpiresAt: 1
+                }
+            },
+            { returnDocument: "after" }
+        );
+
+        if (!verifiedStudent) {
+            return res.status(400).json({
+                success: false,
+                message: "Verification link is invalid, expired, or already used"
+            });
+        }
 
         return res.status(200).json({
             success: true,

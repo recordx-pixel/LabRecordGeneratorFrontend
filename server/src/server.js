@@ -17,15 +17,16 @@ const githubRoutes = require("./routes/githubRoutes");
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Allow the deployed frontend and local development frontend.
+// Allow the deployed frontend and local development frontend (normalized without trailing slashes).
+const normalizeOrigin = (url) => (url || "").trim().replace(/\/+$/, "");
 const allowedOrigins = [
-    process.env.CLIENT_URL,
+    normalizeOrigin(process.env.CLIENT_URL),
     "http://localhost:5173"
 ].filter(Boolean);
 
 app.use(cors({
     origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes(origin)) {
+        if (!origin || allowedOrigins.includes(normalizeOrigin(origin))) {
             return callback(null, true);
         }
 
