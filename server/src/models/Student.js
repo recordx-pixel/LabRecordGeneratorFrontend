@@ -29,6 +29,13 @@ const studentSchema = new mongoose.Schema(
             sparse: true
         },
 
+        googleId: {
+            type: String,
+            trim: true,
+            unique: true,
+            sparse: true
+        },
+
         githubConnected: {
             type: Boolean,
             default: false

@@ -14,6 +14,51 @@ export const verifyEmail = async (token) => {
     return data;
 };
 
+export const getGoogleAuthUrl = async () => {
+    const response = await fetch(`${BASE_URL}/auth/student/google/start`);
+    const data = await response.json();
+
+    if (!response.ok || !data.success || !data.authorizationUrl) {
+        throw new Error(data.message || "Unable to start Google sign-in");
+    }
+
+    return data.authorizationUrl;
+};
+
+export const exchangeGoogleAuthCode = async (code) => {
+    const response = await fetch(`${BASE_URL}/auth/student/google/exchange`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ code })
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to complete Google sign-in");
+    }
+
+    return data;
+};
+
+export const completeGoogleSignup = async (payload) => {
+    const response = await fetch(`${BASE_URL}/auth/student/google/complete`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify(payload)
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to create student account");
+    }
+
+    return data;
+};
+
 const getAdminHeaders = (includeJson = false) => {
     const headers = {};
 
