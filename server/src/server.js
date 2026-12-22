@@ -17,6 +17,9 @@ const githubRoutes = require("./routes/githubRoutes");
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+// Trust first reverse proxy (Render) so req.ip resolves to the real client IP for rate limiting.
+app.set("trust proxy", 1);
+
 // Allow the deployed frontend and local development frontend (normalized without trailing slashes).
 const normalizeOrigin = (url) => (url || "").trim().replace(/\/+$/, "");
 const allowedOrigins = [
