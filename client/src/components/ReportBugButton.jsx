@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { createPortal } from "react-dom";
 import { Bug, X, AlertCircle, CheckCircle2, Loader2, Send } from "lucide-react";
 import { submitBugReport } from "../services/api";
 import { useTheme } from "../context/ThemeContext";
@@ -105,170 +106,172 @@ export default function ReportBugButton({
                 <span className="report-bug-label">Report Bug</span>
             </button>
 
-            {isOpen && (
-                <div
-                    className="modal-backdrop"
-                    onClick={handleClose}
-                    role="dialog"
-                    aria-modal="true"
-                    aria-labelledby="report-bug-title"
-                >
+            {isOpen &&
+                createPortal(
                     <div
-                        ref={dialogRef}
-                        tabIndex={-1}
-                        className="modal-content modal-md"
-                        onClick={(e) => e.stopPropagation()}
+                        className="modal-backdrop"
+                        onClick={handleClose}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="report-bug-title"
                     >
-                        <div className="modal-header">
-                            <div className="modal-header-title">
-                                <div className="pdf-icon-badge" aria-hidden="true">
-                                    <Bug size={16} />
+                        <div
+                            ref={dialogRef}
+                            tabIndex={-1}
+                            className="modal-content modal-md"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <div className="modal-header">
+                                <div className="modal-header-title">
+                                    <div className="pdf-icon-badge" aria-hidden="true">
+                                        <Bug size={16} />
+                                    </div>
+                                    <h3 id="report-bug-title">Report a Bug</h3>
                                 </div>
-                                <h3 id="report-bug-title">Report a Bug</h3>
+                                <button
+                                    type="button"
+                                    className="modal-close"
+                                    onClick={handleClose}
+                                    disabled={submitting}
+                                    aria-label="Close bug report dialog"
+                                >
+                                    <X size={16} />
+                                </button>
                             </div>
-                            <button
-                                type="button"
-                                className="modal-close"
-                                onClick={handleClose}
-                                disabled={submitting}
-                                aria-label="Close bug report dialog"
-                            >
-                                <X size={16} />
-                            </button>
-                        </div>
 
-                        {submitted ? (
-                            <>
-                                <div className="modal-body modal-body-centered">
-                                    <div className="modal-success-icon" aria-hidden="true">
-                                        <CheckCircle2 size={24} />
-                                    </div>
-                                    <h4 className="table-cell-title">
-                                        Sent to administrator
-                                    </h4>
-                                    <p className="text-muted">
-                                        Your bug report has been added to the admin console for review.
-                                    </p>
-                                </div>
-                                <div className="modal-footer">
-                                    <button type="button" className="btn btn-primary btn-sm" onClick={handleClose}>
-                                        Done
-                                    </button>
-                                </div>
-                            </>
-                        ) : (
-                            <form onSubmit={handleSubmit} noValidate>
-                                <div className="modal-body">
-                                    {error && (
-                                        <div className="form-error" role="alert">
-                                            <AlertCircle size={15} />
-                                            <span>{error}</span>
+                            {submitted ? (
+                                <>
+                                    <div className="modal-body modal-body-centered">
+                                        <div className="modal-success-icon" aria-hidden="true">
+                                            <CheckCircle2 size={24} />
                                         </div>
-                                    )}
-
-                                    <div className="form-group">
-                                        <label htmlFor="bug-category">Category</label>
-                                        <select
-                                            id="bug-category"
-                                            className="form-control"
-                                            value={category}
-                                            onChange={(e) => setCategory(e.target.value)}
-                                        >
-                                            {CATEGORIES.map((item) => (
-                                                <option key={item} value={item}>
-                                                    {item}
-                                                </option>
-                                            ))}
-                                        </select>
+                                        <h4 className="table-cell-title">
+                                            Sent to administrator
+                                        </h4>
+                                        <p className="text-muted">
+                                            Your bug report has been added to the admin console for review.
+                                        </p>
                                     </div>
-
-                                    <div className="form-group">
-                                        <label htmlFor="bug-title">Summary</label>
-                                        <input
-                                            id="bug-title"
-                                            type="text"
-                                            className="form-control"
-                                            maxLength={120}
-                                            value={title}
-                                            onChange={(e) => {
-                                                setTitle(e.target.value);
-                                                if (error) setError("");
-                                            }}
-                                            placeholder="e.g. GitHub callback redirects to localhost"
-                                            autoFocus
-                                            required
-                                        />
+                                    <div className="modal-footer">
+                                        <button type="button" className="btn btn-primary btn-sm" onClick={handleClose}>
+                                            Done
+                                        </button>
                                     </div>
-
-                                    <div className="form-group">
-                                        <label htmlFor="bug-description">What happened?</label>
-                                        <textarea
-                                            id="bug-description"
-                                            className="form-control report-bug-textarea"
-                                            rows={4}
-                                            maxLength={3000}
-                                            value={description}
-                                            onChange={(e) => {
-                                                setDescription(e.target.value);
-                                                if (error) setError("");
-                                            }}
-                                            placeholder="Describe the steps to reproduce and any error message shown..."
-                                            required
-                                        />
-                                    </div>
-
-                                    <div className="form-group">
-                                        <label htmlFor="bug-email">Contact Email (optional)</label>
-                                        <input
-                                            id="bug-email"
-                                            type="email"
-                                            className="form-control"
-                                            value={contactEmail}
-                                            onChange={(e) => {
-                                                setContactEmail(e.target.value);
-                                                if (error) setError("");
-                                            }}
-                                            placeholder="you@college.edu"
-                                        />
-                                    </div>
-
-                                    <p className="input-hint">
-                                        Includes page path ({window.location.pathname}), theme ({theme}), and viewport size ({window.innerWidth}×{window.innerHeight}). No passwords or tokens are sent.
-                                    </p>
-                                </div>
-
-                                <div className="modal-footer">
-                                    <button
-                                        type="button"
-                                        className="btn btn-secondary btn-sm"
-                                        onClick={handleClose}
-                                        disabled={submitting}
-                                    >
-                                        Cancel
-                                    </button>
-                                    <button
-                                        type="submit"
-                                        className="btn btn-primary btn-sm"
-                                        disabled={submitting}
-                                    >
-                                        {submitting ? (
-                                            <>
-                                                <Loader2 size={14} className="animate-spin" />
-                                                <span>Sending...</span>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <Send size={14} />
-                                                <span>Submit Report</span>
-                                            </>
+                                </>
+                            ) : (
+                                <form onSubmit={handleSubmit} noValidate>
+                                    <div className="modal-body">
+                                        {error && (
+                                            <div className="form-error" role="alert">
+                                                <AlertCircle size={15} />
+                                                <span>{error}</span>
+                                            </div>
                                         )}
-                                    </button>
-                                </div>
-                            </form>
-                        )}
-                    </div>
-                </div>
-            )}
+
+                                        <div className="form-group">
+                                            <label htmlFor="bug-category">Category</label>
+                                            <select
+                                                id="bug-category"
+                                                className="form-control"
+                                                value={category}
+                                                onChange={(e) => setCategory(e.target.value)}
+                                            >
+                                                {CATEGORIES.map((item) => (
+                                                    <option key={item} value={item}>
+                                                        {item}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+
+                                        <div className="form-group">
+                                            <label htmlFor="bug-title">Summary</label>
+                                            <input
+                                                id="bug-title"
+                                                type="text"
+                                                className="form-control"
+                                                maxLength={120}
+                                                value={title}
+                                                onChange={(e) => {
+                                                    setTitle(e.target.value);
+                                                    if (error) setError("");
+                                                }}
+                                                placeholder="e.g. GitHub callback redirects to localhost"
+                                                autoFocus
+                                                required
+                                            />
+                                        </div>
+
+                                        <div className="form-group">
+                                            <label htmlFor="bug-description">What happened?</label>
+                                            <textarea
+                                                id="bug-description"
+                                                className="form-control report-bug-textarea"
+                                                rows={4}
+                                                maxLength={3000}
+                                                value={description}
+                                                onChange={(e) => {
+                                                    setDescription(e.target.value);
+                                                    if (error) setError("");
+                                                }}
+                                                placeholder="Describe the steps to reproduce and any error message shown..."
+                                                required
+                                            />
+                                        </div>
+
+                                        <div className="form-group">
+                                            <label htmlFor="bug-email">Contact Email (optional)</label>
+                                            <input
+                                                id="bug-email"
+                                                type="email"
+                                                className="form-control"
+                                                value={contactEmail}
+                                                onChange={(e) => {
+                                                    setContactEmail(e.target.value);
+                                                    if (error) setError("");
+                                                }}
+                                                placeholder="you@college.edu"
+                                            />
+                                        </div>
+
+                                        <p className="input-hint">
+                                            Includes page path ({window.location.pathname}), theme ({theme}), and viewport size ({window.innerWidth}×{window.innerHeight}). No passwords or tokens are sent.
+                                        </p>
+                                    </div>
+
+                                    <div className="modal-footer">
+                                        <button
+                                            type="button"
+                                            className="btn btn-secondary btn-sm"
+                                            onClick={handleClose}
+                                            disabled={submitting}
+                                        >
+                                            Cancel
+                                        </button>
+                                        <button
+                                            type="submit"
+                                            className="btn btn-primary btn-sm"
+                                            disabled={submitting}
+                                        >
+                                            {submitting ? (
+                                                <>
+                                                    <Loader2 size={14} className="animate-spin" />
+                                                    <span>Sending...</span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Send size={14} />
+                                                    <span>Submit Report</span>
+                                                </>
+                                            )}
+                                        </button>
+                                    </div>
+                                </form>
+                            )}
+                        </div>
+                    </div>,
+                    document.body
+                )}
         </>
     );
 }

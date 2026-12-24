@@ -307,9 +307,8 @@
 }
 
 [data-theme="dark"] .main-header {
-    background: rgba(17, 28, 48, 0.94);
+    background: var(--bg-surface);
     border-bottom-color: var(--border-color);
-    backdrop-filter: blur(8px);
 }
 
 [data-theme="dark"] .panel,
