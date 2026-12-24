@@ -1,7 +1,19 @@
 import React, { useEffect, useState } from "react";
-import { Loader2, Server } from "lucide-react";
+import { Check, Loader2, Server } from "lucide-react";
 
 const EXPECTED_WAKEUP_SECONDS = 45;
+
+const WAKEUP_STEPS = [
+    { id: "connect", label: "Connect" },
+    { id: "wake", label: "Wake Server" },
+    { id: "auth", label: "Authenticate" }
+];
+
+function getActiveStepIndex(seconds) {
+    if (seconds < 3) return 0;
+    if (seconds < 28) return 1;
+    return 2;
+}
 
 function getWakeupStage(seconds) {
     if (seconds < 3) {
@@ -20,8 +32,8 @@ function getWakeupStage(seconds) {
 }
 
 /**
- * Displays a calm, informative progress indicator when a login, sign-up,
- * or OAuth request waits on a cold-starting Render backend (up to ~45s).
+ * Displays an animated, informative progress indicator when a login, sign-up,
+ * or OAuth request connects to or wakes up the backend server.
  */
 export default function ServerWakeupStatus({ isActive, actionLabel = "Signing in" }) {
     const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -40,25 +52,51 @@ export default function ServerWakeupStatus({ isActive, actionLabel = "Signing in
         };
     }, [isActive]);
 
-    // Only show the wakeup panel after 1.5s so fast responses feel instant.
-    if (!isActive || elapsedSeconds < 2) return null;
+    if (!isActive) return null;
 
+    const activeStepIndex = getActiveStepIndex(elapsedSeconds);
     const progressPercent = Math.min(
         95,
-        Math.round((elapsedSeconds / EXPECTED_WAKEUP_SECONDS) * 95)
+        Math.max(8, Math.round((elapsedSeconds / EXPECTED_WAKEUP_SECONDS) * 95))
     );
 
     return (
         <div className="server-wakeup-box" role="status" aria-live="polite">
             <div className="server-wakeup-top">
                 <div className="server-wakeup-title">
-                    <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                    <span>{actionLabel} · Waking server</span>
+                    <span className="server-wakeup-beacon" aria-hidden="true">
+                        <Loader2 size={14} className="animate-spin" />
+                    </span>
+                    <span>
+                        {elapsedSeconds < 2
+                            ? `${actionLabel}…`
+                            : `${actionLabel} · Waking server`}
+                    </span>
                 </div>
                 <span className="server-wakeup-timer tabular-nums">
                     <Server size={12} aria-hidden="true" />
-                    <span>{elapsedSeconds}s / ~{EXPECTED_WAKEUP_SECONDS}s</span>
+                    <span>
+                        {elapsedSeconds}s / ~{EXPECTED_WAKEUP_SECONDS}s
+                    </span>
                 </span>
+            </div>
+
+            <div className="server-wakeup-steps" aria-hidden="true">
+                {WAKEUP_STEPS.map((step, index) => {
+                    const isDone = index < activeStepIndex;
+                    const isCurrent = index === activeStepIndex;
+                    return (
+                        <div
+                            key={step.id}
+                            className={`server-wakeup-step ${isDone ? "is-done" : ""} ${isCurrent ? "is-active" : ""}`}
+                        >
+                            <span className="server-wakeup-step-node">
+                                {isDone ? <Check size={10} strokeWidth={3} /> : index + 1}
+                            </span>
+                            <span className="server-wakeup-step-label">{step.label}</span>
+                        </div>
+                    );
+                })}
             </div>
 
             <div

@@ -155,6 +155,8 @@
 }
 
 .auth-card {
+    position: relative;
+    overflow: hidden;
     width: 100%;
     max-width: 440px;
     background: var(--bg-surface);
@@ -162,6 +164,37 @@
     border-radius: var(--radius-xl);
     padding: 2rem;
     box-shadow: var(--shadow-sm);
+    transition: border-color 200ms ease, box-shadow 200ms ease;
+}
+
+.auth-card.is-loading {
+    border-color: var(--primary-border);
+}
+
+.auth-card-loading-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: var(--primary-subtle);
+    overflow: hidden;
+}
+
+.auth-card-loading-bar::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -40%;
+    width: 40%;
+    height: 100%;
+    background: linear-gradient(
+        90deg,
+        transparent,
+        var(--primary),
+        transparent
+    );
+    animation: authCardSlideSweep 1.25s ease-in-out infinite;
 }
 
 .auth-card-header {
@@ -560,6 +593,12 @@
     border-radius: var(--radius-full);
     background: var(--warning);
     flex-shrink: 0;
+    position: relative;
+}
+
+.server-status-pill.checking .server-status-dot,
+.server-status-pill.slow .server-status-dot {
+    animation: serverStatusPulse 1.6s ease-out infinite;
 }
 
 .server-status-pill.ready .server-status-dot {
@@ -569,11 +608,12 @@
 .server-wakeup-box {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    padding: 0.8rem 0.9rem;
+    gap: 0.65rem;
+    padding: 0.85rem 0.95rem;
     border-radius: var(--radius-md);
     border: 1px solid var(--primary-border);
     background: var(--primary-subtle);
+    animation: authWakeupEnter 220ms ease-out;
 }
 
 .server-wakeup-top {
@@ -587,9 +627,16 @@
 .server-wakeup-title {
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: 0.45rem;
     font-weight: 600;
     color: var(--primary-text);
+}
+
+.server-wakeup-beacon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--primary);
 }
 
 .server-wakeup-timer {
@@ -598,6 +645,66 @@
     gap: 0.3rem;
     color: var(--text-muted);
     font-weight: 500;
+}
+
+.server-wakeup-steps {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.4rem;
+}
+
+.server-wakeup-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    font-weight: 500;
+    min-width: 0;
+}
+
+.server-wakeup-step-node {
+    width: 18px;
+    height: 18px;
+    border-radius: var(--radius-full);
+    border: 1px solid var(--border-strong);
+    background: var(--bg-surface);
+    color: var(--text-muted);
+    font-size: 0.65rem;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background-color 200ms ease, border-color 200ms ease, color 200ms ease;
+}
+
+.server-wakeup-step-label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.server-wakeup-step.is-active {
+    color: var(--primary-text);
+    font-weight: 600;
+}
+
+.server-wakeup-step.is-active .server-wakeup-step-node {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: #ffffff;
+    animation: wakeupStepPulse 1.5s ease-out infinite;
+}
+
+.server-wakeup-step.is-done {
+    color: var(--success-text);
+}
+
+.server-wakeup-step.is-done .server-wakeup-step-node {
+    border-color: var(--success);
+    background: var(--success);
+    color: #ffffff;
 }
 
 .server-wakeup-track {
@@ -609,16 +716,126 @@
 }
 
 .server-wakeup-fill {
+    position: relative;
     height: 100%;
     border-radius: var(--radius-full);
     background: var(--primary);
     transition: width 450ms ease;
+    overflow: hidden;
+}
+
+.server-wakeup-fill::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+        90deg,
+        transparent,
+        rgba(255, 255, 255, 0.35),
+        transparent
+    );
+    animation: wakeupBarShimmer 1.4s ease-in-out infinite;
 }
 
 .server-wakeup-message {
     font-size: var(--text-xs);
     color: var(--text-secondary);
     line-height: 1.4;
+}
+
+.auth-submit-btn.is-loading,
+.google-auth-btn.is-loading {
+    position: relative;
+    overflow: hidden;
+}
+
+.auth-submit-btn.is-loading::after,
+.google-auth-btn.is-loading::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+        105deg,
+        transparent 30%,
+        rgba(255, 255, 255, 0.18) 50%,
+        transparent 70%
+    );
+    animation: btnShimmerSweep 1.5s ease-in-out infinite;
+    pointer-events: none;
+}
+
+@keyframes authCardSlideSweep {
+    0% {
+        left: -40%;
+    }
+    100% {
+        left: 100%;
+    }
+}
+
+@keyframes serverStatusPulse {
+    0% {
+        box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.45);
+    }
+    70% {
+        box-shadow: 0 0 0 6px rgba(217, 119, 6, 0);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(217, 119, 6, 0);
+    }
+}
+
+@keyframes wakeupStepPulse {
+    0% {
+        box-shadow: 0 0 0 0 rgba(30, 58, 138, 0.4);
+    }
+    70% {
+        box-shadow: 0 0 0 6px rgba(30, 58, 138, 0);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(30, 58, 138, 0);
+    }
+}
+
+@keyframes authWakeupEnter {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes wakeupBarShimmer {
+    0% {
+        transform: translateX(-100%);
+    }
+    100% {
+        transform: translateX(100%);
+    }
+}
+
+@keyframes btnShimmerSweep {
+    0% {
+        transform: translateX(-100%);
+    }
+    100% {
+        transform: translateX(100%);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .auth-card-loading-bar::after,
+    .server-status-pill.checking .server-status-dot,
+    .server-status-pill.slow .server-status-dot,
+    .server-wakeup-step.is-active .server-wakeup-step-node,
+    .server-wakeup-fill::after,
+    .auth-submit-btn.is-loading::after,
+    .google-auth-btn.is-loading::after {
+        animation: none;
+    }
 }
 
 [data-theme="dark"] .server-wakeup-box {

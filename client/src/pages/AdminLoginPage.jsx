@@ -189,6 +189,7 @@ function AdminLoginPage() {
 
         try {
             const authorizationUrl = await getGoogleAuthUrl();
+            setServerStatus("ready");
             window.location.href = authorizationUrl;
         } catch (err) {
             setError(err.message || "Unable to connect to Google sign-in.");
@@ -321,6 +322,8 @@ function AdminLoginPage() {
                 signal: controller.signal
             });
 
+            setServerStatus("ready");
+
             let data = null;
             const contentType = response.headers.get("content-type") || "";
             if (contentType.includes("application/json")) {
@@ -421,6 +424,9 @@ function AdminLoginPage() {
                 ? "Register with your college details to generate verified lab records."
                 : "Sign in with your verified email address to open your lab record workspace.";
 
+    const isServerWaking = serverStatus !== "ready";
+    const showWakeupAnimation = (loading || googleLoading) && isServerWaking;
+
     return (
         <main className="auth-shell">
             <a href="#auth-card-main" className="skip-link">
@@ -489,23 +495,30 @@ function AdminLoginPage() {
                 </div>
 
                 <div className="auth-card-wrapper">
-                    <div id="auth-card-main" className="auth-card" tabIndex={-1}>
+                    <div
+                        id="auth-card-main"
+                        className={`auth-card ${showWakeupAnimation ? "is-loading" : ""}`}
+                        tabIndex={-1}
+                    >
+                        {showWakeupAnimation && (
+                            <div className="auth-card-loading-bar" aria-hidden="true" />
+                        )}
                         <div className="auth-card-header">
                             <h1>{heading}</h1>
                             <p>{subheading}</p>
-                            {serverStatus !== "checking" && (
-                                <div
-                                    className={`server-status-pill ${serverStatus === "ready" ? "ready" : ""}`}
-                                    aria-live="polite"
-                                >
-                                    <span className="server-status-dot" aria-hidden="true" />
-                                    <span>
-                                        {serverStatus === "ready"
-                                            ? "Server ready"
-                                            : "Waking backend server…"}
-                                    </span>
-                                </div>
-                            )}
+                            <div
+                                className={`server-status-pill ${serverStatus}`}
+                                aria-live="polite"
+                            >
+                                <span className="server-status-dot" aria-hidden="true" />
+                                <span>
+                                    {serverStatus === "ready"
+                                        ? "Server ready"
+                                        : serverStatus === "slow"
+                                          ? "Waking backend server…"
+                                          : "Connecting to server…"}
+                                </span>
+                            </div>
                         </div>
 
                         <div
@@ -602,13 +615,13 @@ function AdminLoginPage() {
                                 )}
 
                                 <ServerWakeupStatus
-                                    isActive={loading}
+                                    isActive={loading && isServerWaking}
                                     actionLabel="Creating account"
                                 />
 
                                 <button
                                     type="submit"
-                                    className="btn btn-primary auth-submit-btn"
+                                    className={`btn btn-primary auth-submit-btn ${loading && isServerWaking ? "is-loading" : ""}`}
                                     disabled={loading}
                                 >
                                     {loading ? (
@@ -642,7 +655,7 @@ function AdminLoginPage() {
                             <>
                                 <button
                                     type="button"
-                                    className="google-auth-btn"
+                                    className={`google-auth-btn ${googleLoading && isServerWaking ? "is-loading" : ""}`}
                                     onClick={handleGoogleStart}
                                     disabled={loading || googleLoading}
                                 >
@@ -809,7 +822,7 @@ function AdminLoginPage() {
                             )}
 
                             <ServerWakeupStatus
-                                isActive={loading || googleLoading}
+                                isActive={showWakeupAnimation}
                                 actionLabel={
                                     googleLoading
                                         ? "Connecting Google"
@@ -821,7 +834,7 @@ function AdminLoginPage() {
 
                             <button
                                 type="submit"
-                                className="btn btn-primary auth-submit-btn"
+                                className={`btn btn-primary auth-submit-btn ${loading && isServerWaking ? "is-loading" : ""}`}
                                 disabled={loading || googleLoading}
                             >
                                 {loading ? (
