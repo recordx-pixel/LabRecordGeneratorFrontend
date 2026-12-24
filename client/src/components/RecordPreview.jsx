@@ -557,7 +557,7 @@ export default function RecordPreview({
                                             <th style={{ width: "68px" }}>No.</th>
                                             <th style={{ minWidth: "240px" }}>Experiment Title</th>
                                             <th style={{ width: "148px" }}>Date</th>
-                                            <th style={{ minWidth: "230px" }}>GitHub Repository URL</th>
+                                            <th style={{ minWidth: "260px" }}>GitHub Repository URL</th>
                                             <th style={{ width: "112px" }}>Status</th>
                                             <th style={{ width: "78px" }}>Mark</th>
                                             <th style={{ width: "48px" }} aria-label="Actions" />
@@ -609,44 +609,51 @@ export default function RecordPreview({
                                                 </td>
                                                 <td>
                                                     <div className="url-cell-stack">
-                                                        <div className="url-input-group">
-                                                            <input
-                                                                type="url"
-                                                                className="table-input"
+                                                        <div className="url-input-group url-input-group-multiline">
+                                                            <textarea
+                                                                rows={2}
+                                                                className="table-input table-url-textarea"
                                                                 value={exp.githubUrl || ""}
                                                                 onChange={(e) =>
                                                                     handleExperimentChange(
                                                                         originalIndex,
                                                                         "githubUrl",
-                                                                        e.target.value
+                                                                        e.target.value.replace(/[\r\n]+/g, "")
                                                                     )
                                                                 }
+                                                                onKeyDown={(e) => {
+                                                                    if (e.key === "Enter") {
+                                                                        e.preventDefault();
+                                                                    }
+                                                                }}
                                                                 placeholder="https://github.com/user/repo"
                                                                 aria-label={`GitHub URL for experiment ${originalIndex + 1}`}
                                                             />
-                                                            {availableRepositories.length > 0 && exp.matched && (
-                                                                <button
-                                                                    type="button"
-                                                                    className="btn-icon primary"
-                                                                    onClick={() => setPickingExpIndex(originalIndex)}
-                                                                    title="Change repository from your list"
-                                                                    aria-label={`Change repository for experiment ${originalIndex + 1}`}
-                                                                >
-                                                                    <FolderGit2 size={14} />
-                                                                </button>
-                                                            )}
-                                                            {exp.githubUrl && (
-                                                                <a
-                                                                    href={exp.githubUrl}
-                                                                    target="_blank"
-                                                                    rel="noopener noreferrer"
-                                                                    className="btn-icon primary"
-                                                                    title="Open repository in GitHub"
-                                                                    aria-label={`Open GitHub link for experiment ${originalIndex + 1}`}
-                                                                >
-                                                                    <ExternalLink size={14} />
-                                                                </a>
-                                                            )}
+                                                            <div className="url-input-actions">
+                                                                {availableRepositories.length > 0 && exp.matched && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn-icon primary"
+                                                                        onClick={() => setPickingExpIndex(originalIndex)}
+                                                                        title="Change repository from your list"
+                                                                        aria-label={`Change repository for experiment ${originalIndex + 1}`}
+                                                                    >
+                                                                        <FolderGit2 size={14} />
+                                                                    </button>
+                                                                )}
+                                                                {exp.githubUrl && (
+                                                                    <a
+                                                                        href={exp.githubUrl}
+                                                                        target="_blank"
+                                                                        rel="noopener noreferrer"
+                                                                        className="btn-icon primary"
+                                                                        title="Open repository in GitHub"
+                                                                        aria-label={`Open GitHub link for experiment ${originalIndex + 1}`}
+                                                                    >
+                                                                        <ExternalLink size={14} />
+                                                                    </a>
+                                                                )}
+                                                            </div>
                                                         </div>
                                                         {!exp.matched && (
                                                             <button

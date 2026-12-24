@@ -1586,18 +1586,34 @@ textarea:focus-visible,
 
 .table-link {
     display: inline-flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.35rem;
     color: var(--primary-text);
     font-size: var(--text-sm);
     font-weight: 500;
-    max-width: 240px;
+    max-width: 280px;
+    line-height: 1.35;
+}
+
+.table-link svg {
+    flex-shrink: 0;
+    margin-top: 2px;
 }
 
 .table-link span {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.repo-url-truncated {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    margin-top: 0.25rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-all;
+    line-height: 1.4;
 }
 
 .table-link:hover {
@@ -1690,6 +1706,30 @@ textarea:focus-visible,
     display: flex;
     align-items: center;
     gap: 0.35rem;
+}
+
+.url-input-group-multiline {
+    align-items: flex-start;
+}
+
+.table-url-textarea {
+    height: auto;
+    min-height: 52px;
+    padding: 0.42rem 0.6rem;
+    line-height: 1.35;
+    font-size: 0.8rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-all;
+    resize: vertical;
+    font-family: inherit;
+}
+
+.url-input-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    flex-shrink: 0;
 }
 
 /* ==========================================================================
