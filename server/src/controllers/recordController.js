@@ -3,7 +3,9 @@ const Subject = require("../models/Subject");
 const Experiment = require("../models/Experiment");
 
 const {
-    getUserRepositories
+    getUserRepositories,
+    getRepositoryReadme,
+    decryptToken
 } = require("../services/githubService");
 
 const {
@@ -13,7 +15,7 @@ const {
 } = require("./githubController");
 
 const {
-    matchExperimentsWithRepositories
+    matchExperimentsWithRepositoriesWithReadme
 } = require("../services/recordService");
 
 const {
@@ -71,6 +73,7 @@ const generateRecord = async (req, res) => {
 
         let effectiveGithubUsername = githubUsername.trim();
         let repositories = [];
+        const tokenByGithubId = new Map();
 
         if (req.student?.studentId) {
             const studentDoc = await Student.findById(req.student.studentId).select(
@@ -78,6 +81,12 @@ const generateRecord = async (req, res) => {
             );
 
             const connectedAccounts = studentDoc ? getNormalizedAccounts(studentDoc) : [];
+            for (const acc of connectedAccounts) {
+                const decrypted = decryptToken(acc.accessToken);
+                if (acc.githubId && decrypted) {
+                    tokenByGithubId.set(acc.githubId, decrypted);
+                }
+            }
 
             if (studentDoc) {
                 let profileChanged = false;
@@ -160,11 +169,24 @@ const generateRecord = async (req, res) => {
             }));
         }
 
-        // 5. Match experiments with repositories
+        // 5. Match experiments with repositories (Phase 1 metadata + Phase 2 README regex analysis)
         const matchedExperiments =
-            matchExperimentsWithRepositories(
+            await matchExperimentsWithRepositoriesWithReadme(
                 experiments,
-                repositories
+                repositories,
+                {
+                    getReadme: (repo) =>
+                        getRepositoryReadme(
+                            repo.ownerUsername || effectiveGithubUsername,
+                            repo.name,
+                            {
+                                forceRefresh,
+                                accessToken: repo.ownerGithubId
+                                    ? tokenByGithubId.get(repo.ownerGithubId) || null
+                                    : null
+                            }
+                        )
+                }
             );
 
         // 6. Build temporary record data

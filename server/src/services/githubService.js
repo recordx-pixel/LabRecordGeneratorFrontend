@@ -2,7 +2,10 @@ const axios = require("axios");
 const crypto = require("crypto");
 
 const CACHE_TTL = 10 * 60 * 1000; // 10 minutes
+const README_CACHE_TTL = 15 * 60 * 1000; // 15 minutes
+const MAX_README_CHARS = 12000;
 const repositoryCache = new Map();
+const readmeCache = new Map();
 
 const getEncryptionKey = () => {
     const secret = process.env.GITHUB_TOKEN_ENCRYPTION_KEY || process.env.JWT_SECRET;
@@ -52,6 +55,11 @@ const clearUserRepositoryCache = (githubUsername) => {
     const username = githubUsername.trim().toLowerCase();
     repositoryCache.delete(`${username}:oauth`);
     repositoryCache.delete(`${username}:public`);
+    for (const key of readmeCache.keys()) {
+        if (key.startsWith(`${username}/`)) {
+            readmeCache.delete(key);
+        }
+    }
 };
 
 const getUserRepositories = async (
@@ -185,8 +193,78 @@ const getUserRepositories = async (
     }
 };
 
+const getRepositoryReadme = async (
+    owner,
+    repoName,
+    { forceRefresh = false, accessToken = null } = {}
+) => {
+    const cleanOwner = String(owner || "").trim();
+    const cleanRepo = String(repoName || "").trim();
+    if (!cleanOwner || !cleanRepo) return "";
+
+    const cacheKey = `${cleanOwner.toLowerCase()}/${cleanRepo.toLowerCase()}`;
+    const cached = readmeCache.get(cacheKey);
+
+    if (!forceRefresh && cached && Date.now() < cached.expiresAt) {
+        return cached.content;
+    }
+
+    const headers = {
+        Accept: "application/vnd.github.raw+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "RecordX-App"
+    };
+
+    if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
+    }
+
+    try {
+        const response = await axios.get(
+            `https://api.github.com/repos/${encodeURIComponent(cleanOwner)}/${encodeURIComponent(cleanRepo)}/readme`,
+            {
+                headers,
+                timeout: 6000,
+                responseType: "text",
+                transformResponse: [(data) => data]
+            }
+        );
+
+        const raw =
+            typeof response.data === "string"
+                ? response.data
+                : String(response.data || "");
+        const content = raw.slice(0, MAX_README_CHARS);
+
+        readmeCache.set(cacheKey, {
+            content,
+            expiresAt: Date.now() + README_CACHE_TTL
+        });
+
+        return content;
+    } catch (error) {
+        const status = error.response?.status;
+        if (status === 404) {
+            readmeCache.set(cacheKey, {
+                content: "",
+                expiresAt: Date.now() + README_CACHE_TTL
+            });
+            return "";
+        }
+
+        if (status === 403 || status === 429) {
+            console.warn(`GitHub README rate limit for ${cacheKey}`);
+            return "";
+        }
+
+        console.warn(`GitHub README fetch failed for ${cacheKey}: ${error.message}`);
+        return "";
+    }
+};
+
 module.exports = {
     getUserRepositories,
+    getRepositoryReadme,
     clearUserRepositoryCache,
     encryptToken,
     decryptToken
