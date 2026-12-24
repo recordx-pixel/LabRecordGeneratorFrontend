@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import ThemeToggle from "../components/ThemeToggle";
 import ReportBugButton from "../components/ReportBugButton";
+import ServerWakeupStatus from "../components/ServerWakeupStatus";
 import {
     getGoogleAuthUrl,
     exchangeGoogleAuthCode,
@@ -24,7 +25,8 @@ import {
 import "./AdminLoginPage.css";
 
 const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000/api").replace(/\/+$/, "");
-const AUTH_REQUEST_TIMEOUT_MS = 25000;
+// Render free tier cold starts typically take 25–45 seconds.
+const AUTH_REQUEST_TIMEOUT_MS = 50000;
 
 const GOOGLE_ERROR_MESSAGES = {
     access_denied: "Google sign-in was cancelled.",
@@ -88,9 +90,32 @@ function AdminLoginPage() {
     const [error, setError] = useState("");
     const [message, setMessage] = useState("");
     const [loading, setLoading] = useState(false);
+    const [serverStatus, setServerStatus] = useState("checking"); // "checking" | "ready" | "slow"
 
+    // Pre-warm the Render backend as soon as the login page opens.
     useEffect(() => {
+        const controller = new AbortController();
+        const slowTimer = setTimeout(() => {
+            setServerStatus((prev) => (prev === "checking" ? "slow" : prev));
+        }, 1800);
+        const abortTimer = setTimeout(() => controller.abort(), 50000);
+
+        fetch(`${API_URL}/health`, { signal: controller.signal })
+            .then((res) => {
+                if (res.ok) setServerStatus("ready");
+            })
+            .catch(() => {
+                // Ignore background pre-warm errors; main submit handles user errors.
+            })
+            .finally(() => {
+                clearTimeout(slowTimer);
+                clearTimeout(abortTimer);
+            });
+
         return () => {
+            clearTimeout(slowTimer);
+            clearTimeout(abortTimer);
+            controller.abort();
             if (activeRequestRef.current) {
                 activeRequestRef.current.abort();
             }
@@ -472,6 +497,19 @@ function AdminLoginPage() {
                         <div className="auth-card-header">
                             <h1>{heading}</h1>
                             <p>{subheading}</p>
+                            {serverStatus !== "checking" && (
+                                <div
+                                    className={`server-status-pill ${serverStatus === "ready" ? "ready" : ""}`}
+                                    aria-live="polite"
+                                >
+                                    <span className="server-status-dot" aria-hidden="true" />
+                                    <span>
+                                        {serverStatus === "ready"
+                                            ? "Server ready"
+                                            : "Waking backend server…"}
+                                    </span>
+                                </div>
+                            )}
                         </div>
 
                         <div
@@ -566,6 +604,11 @@ function AdminLoginPage() {
                                         <span>{error}</span>
                                     </div>
                                 )}
+
+                                <ServerWakeupStatus
+                                    isActive={loading}
+                                    actionLabel="Creating account"
+                                />
 
                                 <button
                                     type="submit"
@@ -813,6 +856,17 @@ function AdminLoginPage() {
                                     </span>
                                 </div>
                             )}
+
+                            <ServerWakeupStatus
+                                isActive={loading || googleLoading}
+                                actionLabel={
+                                    googleLoading
+                                        ? "Connecting Google"
+                                        : isRegistering
+                                          ? "Creating account"
+                                          : "Signing in"
+                                }
+                            />
 
                             <button
                                 type="submit"

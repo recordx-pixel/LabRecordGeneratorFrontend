@@ -533,6 +533,103 @@
     margin-bottom: 1.5rem;
 }
 
+/* Server Cold-Start Wakeup Indicator */
+.server-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: 0.65rem;
+    padding: 0.25rem 0.6rem;
+    border-radius: var(--radius-full);
+    font-size: 0.72rem;
+    font-weight: 500;
+    border: 1px solid var(--border-color);
+    background: var(--bg-surface-subtle);
+    color: var(--text-muted);
+}
+
+.server-status-pill.ready {
+    border-color: var(--success-border);
+    background: var(--success-bg);
+    color: var(--success-text);
+}
+
+.server-status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: var(--radius-full);
+    background: var(--warning);
+    flex-shrink: 0;
+}
+
+.server-status-pill.ready .server-status-dot {
+    background: var(--success);
+}
+
+.server-wakeup-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.8rem 0.9rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--primary-border);
+    background: var(--primary-subtle);
+}
+
+.server-wakeup-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: var(--text-xs);
+}
+
+.server-wakeup-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-weight: 600;
+    color: var(--primary-text);
+}
+
+.server-wakeup-timer {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    color: var(--text-muted);
+    font-weight: 500;
+}
+
+.server-wakeup-track {
+    width: 100%;
+    height: 6px;
+    border-radius: var(--radius-full);
+    background: var(--border-color);
+    overflow: hidden;
+}
+
+.server-wakeup-fill {
+    height: 100%;
+    border-radius: var(--radius-full);
+    background: var(--primary);
+    transition: width 450ms ease;
+}
+
+.server-wakeup-message {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    line-height: 1.4;
+}
+
+[data-theme="dark"] .server-wakeup-box {
+    background: rgba(59, 130, 246, 0.1);
+    border-color: var(--primary-border);
+}
+
+[data-theme="dark"] .server-wakeup-track {
+    background: #1b2a44;
+}
+
 /* Dark Mode Polish for Auth & Verification Pages */
 [data-theme="dark"] .auth-brand-panel {
     background: #070c17;
