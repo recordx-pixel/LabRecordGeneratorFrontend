@@ -429,6 +429,11 @@ export default function StudentPage() {
             const { record: recordData, repositories } = await api.generateRecord(payload);
 
             setAvailableRepositories(repositories || []);
+            syncStoredStudent({
+                studentName: recordData?.student?.studentName || studentName.trim(),
+                registerNumber: recordData?.student?.registerNumber || registerNumber.trim(),
+                githubUsername: recordData?.student?.githubUsername || githubUsername.trim()
+            });
 
             const initializedRecord = {
                 ...recordData,
@@ -538,7 +543,7 @@ export default function StudentPage() {
     const isDeclarationApproved = Boolean(generatedRecord?.declaration?.confirmed);
 
     const displayName = savedStudentUser?.studentName || studentName || "Student";
-    const displayReg = savedStudentUser?.registerNumber || registerNumber || "Student Account";
+    const displayReg = savedStudentUser?.registerNumber || registerNumber || savedStudentUser?.email || "Student Account";
 
     return (
         <div className="app-container">

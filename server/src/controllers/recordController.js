@@ -79,6 +79,38 @@ const generateRecord = async (req, res) => {
 
             const connectedAccounts = studentDoc ? getNormalizedAccounts(studentDoc) : [];
 
+            if (studentDoc) {
+                let profileChanged = false;
+                const cleanName = studentName.trim();
+                const cleanReg = registerNumber.trim();
+                const cleanGh = githubUsername.trim();
+
+                if (cleanName && studentDoc.studentName !== cleanName) {
+                    studentDoc.studentName = cleanName;
+                    profileChanged = true;
+                }
+
+                if (cleanReg && studentDoc.registerNumber !== cleanReg) {
+                    const regTaken = await Student.findOne({
+                        registerNumber: cleanReg,
+                        _id: { $ne: studentDoc._id }
+                    });
+                    if (!regTaken) {
+                        studentDoc.registerNumber = cleanReg;
+                        profileChanged = true;
+                    }
+                }
+
+                if (connectedAccounts.length === 0 && cleanGh && studentDoc.githubUsername !== cleanGh) {
+                    studentDoc.githubUsername = cleanGh;
+                    profileChanged = true;
+                }
+
+                if (profileChanged) {
+                    await studentDoc.save();
+                }
+            }
+
             if (connectedAccounts.length > 0) {
                 const primary =
                     connectedAccounts.find((acc) => acc.isPrimary) || connectedAccounts[0];

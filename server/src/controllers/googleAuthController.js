@@ -294,29 +294,24 @@ const googleAuthCallback = async (req, res) => {
             });
         }
 
-        // New student: collect required academic fields (register number & GitHub username).
-        const signupToken = jwt.sign(
-            {
-                purpose: "google_signup",
-                googleId,
-                email,
-                studentName
-            },
-            process.env.JWT_SECRET,
-            { expiresIn: SIGNUP_TOKEN_EXPIRY }
-        );
+        // Create new verified student directly without requiring register number or GitHub at signup.
+        const fallbackName = studentName || email.split("@")[0] || "Student";
+        student = await Student.create({
+            studentName: fallbackName,
+            githubUsername: "",
+            email,
+            googleId,
+            emailVerified: true
+        });
 
+        const authPayload = issueStudentAuthResponse(student);
         const handoffCode = createHandoffCode({
-            type: "complete",
-            signupToken,
-            profile: {
-                email,
-                studentName
-            }
+            type: "authenticated",
+            ...authPayload
         });
 
         return redirectToAuthPage(res, {
-            google: "complete",
+            google: "authenticated",
             code: handoffCode
         });
     } catch (error) {

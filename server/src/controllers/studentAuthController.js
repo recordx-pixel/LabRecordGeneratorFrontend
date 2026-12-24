@@ -21,15 +21,13 @@ const studentRegister = async (req, res) => {
         } = req.body;
 
         if (
-            !registerNumber?.trim() ||
             !studentName?.trim() ||
-            !githubUsername?.trim() ||
             !email?.trim() ||
             !password
         ) {
             return res.status(400).json({
                 success: false,
-                message: "Register number, student name, GitHub username, email and password are required"
+                message: "Full name, email and password are required"
             });
         }
 
@@ -40,7 +38,8 @@ const studentRegister = async (req, res) => {
             });
         }
 
-        const normalizedRegisterNumber = registerNumber.trim();
+        const normalizedRegisterNumber = registerNumber?.trim() || "";
+        const normalizedGithubUsername = githubUsername?.trim() || "";
         const normalizedEmail = email.trim().toLowerCase();
 
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
@@ -61,11 +60,13 @@ const studentRegister = async (req, res) => {
             });
         }
 
+        const lookupConditions = [{ email: normalizedEmail }];
+        if (normalizedRegisterNumber) {
+            lookupConditions.push({ registerNumber: normalizedRegisterNumber });
+        }
+
         const existingStudent = await Student.findOne({
-            $or: [
-                { registerNumber: normalizedRegisterNumber },
-                { email: normalizedEmail }
-            ]
+            $or: lookupConditions
         }).select("+passwordHash +emailVerificationTokenHash +emailVerificationExpiresAt");
 
         let student;
@@ -75,6 +76,7 @@ const studentRegister = async (req, res) => {
                 return res.status(409).json({
                     success: false,
                     message:
+                        normalizedRegisterNumber &&
                         existingStudent.registerNumber === normalizedRegisterNumber
                             ? "This register number is already registered"
                             : "This email address is already registered"
@@ -82,6 +84,7 @@ const studentRegister = async (req, res) => {
             }
 
             if (
+                normalizedRegisterNumber &&
                 existingStudent.registerNumber === normalizedRegisterNumber &&
                 existingStudent.email &&
                 existingStudent.email !== normalizedEmail
@@ -93,7 +96,9 @@ const studentRegister = async (req, res) => {
             }
 
             if (
+                normalizedRegisterNumber &&
                 existingStudent.email === normalizedEmail &&
+                existingStudent.registerNumber &&
                 existingStudent.registerNumber !== normalizedRegisterNumber
             ) {
                 return res.status(409).json({
@@ -121,7 +126,12 @@ const studentRegister = async (req, res) => {
                 .digest("hex");
 
             existingStudent.studentName = studentName.trim();
-            existingStudent.githubUsername = githubUsername.trim();
+            if (normalizedGithubUsername) {
+                existingStudent.githubUsername = normalizedGithubUsername;
+            }
+            if (normalizedRegisterNumber && !existingStudent.registerNumber) {
+                existingStudent.registerNumber = normalizedRegisterNumber;
+            }
             existingStudent.email = normalizedEmail;
             existingStudent.passwordHash = passwordHash;
             existingStudent.emailVerified = false;
@@ -173,10 +183,9 @@ const studentRegister = async (req, res) => {
                 .update(verificationToken)
                 .digest("hex");
 
-            student = await Student.create({
-                registerNumber: normalizedRegisterNumber,
+            const createData = {
                 studentName: studentName.trim(),
-                githubUsername: githubUsername.trim(),
+                githubUsername: normalizedGithubUsername,
                 email: normalizedEmail,
                 emailVerified: false,
                 emailVerificationTokenHash: verificationTokenHash,
@@ -184,7 +193,12 @@ const studentRegister = async (req, res) => {
                     Date.now() + 24 * 60 * 60 * 1000
                 ),
                 passwordHash
-            });
+            };
+            if (normalizedRegisterNumber) {
+                createData.registerNumber = normalizedRegisterNumber;
+            }
+
+            student = await Student.create(createData);
 
             try {
                 await sendVerificationEmail({

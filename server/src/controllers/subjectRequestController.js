@@ -77,7 +77,7 @@ const createSubjectRequest = async (req, res) => {
 
         const requestDoc = await SubjectRequest.create({
             studentId: req.student.studentId,
-            registerNumber: req.student.registerNumber,
+            registerNumber: req.body?.registerNumber?.trim() || req.student.registerNumber || "",
             studentName: req.student.studentName,
             studentEmail: req.student.email || "",
             subjectCode,

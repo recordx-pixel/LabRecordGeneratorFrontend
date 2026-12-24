@@ -248,9 +248,7 @@ function AdminLoginPage() {
         }
 
         if (isRegistering) {
-            if (!registerNumber.trim()) return "Register number is required.";
             if (!studentName.trim()) return "Student full name is required.";
-            if (!githubUsername.trim()) return "GitHub username is required.";
             if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
                 return "Please enter a valid email address.";
             }
@@ -302,9 +300,7 @@ function AdminLoginPage() {
             } else if (isRegistering) {
                 endpoint = "/auth/student/register";
                 payload = {
-                    registerNumber: registerNumber.trim(),
                     studentName: studentName.trim(),
-                    githubUsername: githubUsername.trim(),
                     email: email.trim(),
                     password
                 };
@@ -713,87 +709,42 @@ function AdminLoginPage() {
 
                             {role === "student" && isRegistering && (
                                 <>
-                                    <fieldset className="auth-fieldset">
-                                        <legend className="auth-fieldset-legend">
-                                            Academic Identity
-                                        </legend>
-                                        <div className="auth-two-col">
-                                            <div className="form-group">
-                                                <label htmlFor="register-number">Register Number</label>
-                                                <input
-                                                    id="register-number"
-                                                    type="text"
-                                                    className="form-control tabular-nums"
-                                                    value={registerNumber}
-                                                    onChange={(e) => {
-                                                        setRegisterNumber(e.target.value);
-                                                        if (error) setError("");
-                                                    }}
-                                                    placeholder="212225240107"
-                                                    autoComplete="off"
-                                                    required
-                                                />
-                                            </div>
-                                            <div className="form-group">
-                                                <label htmlFor="github-username">GitHub Username</label>
-                                                <input
-                                                    id="github-username"
-                                                    type="text"
-                                                    className="form-control"
-                                                    value={githubUsername}
-                                                    onChange={(e) => {
-                                                        setGithubUsername(e.target.value);
-                                                        if (error) setError("");
-                                                    }}
-                                                    placeholder="octocat"
-                                                    autoComplete="off"
-                                                    required
-                                                />
-                                            </div>
-                                        </div>
+                                    <div className="form-group">
+                                        <label htmlFor="student-name">Full Name</label>
+                                        <input
+                                            id="student-name"
+                                            type="text"
+                                            className="form-control"
+                                            value={studentName}
+                                            onChange={(e) => {
+                                                setStudentName(e.target.value);
+                                                if (error) setError("");
+                                            }}
+                                            placeholder="Enter your full name"
+                                            autoComplete="name"
+                                            required
+                                        />
+                                    </div>
 
-                                        <div className="form-group">
-                                            <label htmlFor="student-name">Full Name</label>
-                                            <input
-                                                id="student-name"
-                                                type="text"
-                                                className="form-control"
-                                                value={studentName}
-                                                onChange={(e) => {
-                                                    setStudentName(e.target.value);
-                                                    if (error) setError("");
-                                                }}
-                                                placeholder="Enter your full name"
-                                                autoComplete="name"
-                                                required
-                                            />
-                                        </div>
-                                    </fieldset>
-
-                                    <fieldset className="auth-fieldset">
-                                        <legend className="auth-fieldset-legend">
-                                            Account Credentials
-                                        </legend>
-                                        <div className="form-group">
-                                            <label htmlFor="student-reg-email">Email Address</label>
-                                            <input
-                                                id="student-reg-email"
-                                                type="email"
-                                                className="form-control"
-                                                value={email}
-                                                onChange={(e) => {
-                                                    setEmail(e.target.value);
-                                                    if (error) setError("");
-                                                }}
-                                                placeholder="student@college.edu"
-                                                autoComplete="email"
-                                                required
-                                            />
-                                            <span className="input-hint">
-                                                A verification link will be sent to this address.
-                                            </span>
-                                        </div>
-                                    </fieldset>
+                                    <div className="form-group">
+                                        <label htmlFor="student-reg-email">Email Address</label>
+                                        <input
+                                            id="student-reg-email"
+                                            type="email"
+                                            className="form-control"
+                                            value={email}
+                                            onChange={(e) => {
+                                                setEmail(e.target.value);
+                                                if (error) setError("");
+                                            }}
+                                            placeholder="student@college.edu"
+                                            autoComplete="email"
+                                            required
+                                        />
+                                        <span className="input-hint">
+                                            A verification link will be sent to this address. Register number and GitHub can be added inside the portal.
+                                        </span>
+                                    </div>
                                 </>
                             )}
 

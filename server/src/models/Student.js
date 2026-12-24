@@ -5,8 +5,8 @@ const studentSchema = new mongoose.Schema(
     {
         registerNumber: {
             type: String,
-            required: true,
             unique: true,
+            sparse: true,
             trim: true
         },
 
@@ -18,8 +18,8 @@ const studentSchema = new mongoose.Schema(
 
         githubUsername: {
             type: String,
-            required: true,
-            trim: true
+            trim: true,
+            default: ""
         },
 
         githubId: {
