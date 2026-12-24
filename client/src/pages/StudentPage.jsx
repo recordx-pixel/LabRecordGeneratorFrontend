@@ -19,7 +19,8 @@ import {
     Link2,
     Unlink,
     Copy,
-    Check
+    Check,
+    BookPlus
 } from "lucide-react";
 import RecordPreview from "../components/RecordPreview";
 import SubjectSelectDropdown from "../components/SubjectSelectDropdown";
@@ -27,6 +28,7 @@ import Toast from "../components/Toast";
 import ThemeToggle from "../components/ThemeToggle";
 import ReportBugButton from "../components/ReportBugButton";
 import WorkflowStepper from "../components/WorkflowStepper";
+import SubjectRequestModal from "../components/SubjectRequestModal";
 import * as api from "../services/api";
 
 function getInitials(name, fallback = "ST") {
@@ -92,6 +94,9 @@ export default function StudentPage() {
 
     const [subjectList, setSubjectList] = useState([]);
     const [isLoadingSubjects, setIsLoadingSubjects] = useState(false);
+
+    const [showSubjectRequestModal, setShowSubjectRequestModal] = useState(false);
+    const [mySubjectRequests, setMySubjectRequests] = useState([]);
 
     const [isGenerating, setIsGenerating] = useState(false);
     const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
@@ -311,9 +316,25 @@ export default function StudentPage() {
         }
     };
 
+    const loadMySubjectRequests = useCallback(async () => {
+        try {
+            const requests = await api.getMySubjectRequests();
+            setMySubjectRequests(requests);
+        } catch (err) {
+            console.error("Error fetching subject requests:", err);
+        }
+    }, []);
+
+    const handleSubmitSubjectRequest = async (payload) => {
+        const created = await api.createSubjectRequest(payload);
+        setMySubjectRequests((prev) => [created, ...prev]);
+        showToast("success", `Request for ${created.subjectCode} sent to administrator.`);
+    };
+
     useEffect(() => {
         loadSubjects();
         refreshGitHubStatus();
+        loadMySubjectRequests();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -813,16 +834,32 @@ export default function StudentPage() {
                                     Verify your student credentials and choose a subject to match against public GitHub repositories.
                                 </p>
                             </div>
-                            {generatedRecord && (
+                            <div className="modal-footer-group">
                                 <button
                                     type="button"
                                     className="btn btn-secondary btn-sm"
-                                    onClick={handleReset}
+                                    onClick={() => setShowSubjectRequestModal(true)}
+                                    title="Request a missing subject or propose experiments and GitHub links"
                                 >
-                                    <RefreshCw size={14} />
-                                    <span>New Record</span>
+                                    <BookPlus size={14} />
+                                    <span>
+                                        Request Subject
+                                        {mySubjectRequests.some((r) => r.status === "pending")
+                                            ? ` (${mySubjectRequests.filter((r) => r.status === "pending").length})`
+                                            : ""}
+                                    </span>
                                 </button>
-                            )}
+                                {generatedRecord && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-secondary btn-sm"
+                                        onClick={handleReset}
+                                    >
+                                        <RefreshCw size={14} />
+                                        <span>New Record</span>
+                                    </button>
+                                )}
+                            </div>
                         </div>
 
                         <form onSubmit={handleGenerateRecord} className="panel-body" noValidate>
@@ -1202,6 +1239,15 @@ export default function StudentPage() {
                             />
                         </div>
                     )}
+
+                    <SubjectRequestModal
+                        isOpen={showSubjectRequestModal}
+                        onClose={() => setShowSubjectRequestModal(false)}
+                        initialSubjectCode={subjectCode}
+                        initialSubjectName={subjectName}
+                        myRequests={mySubjectRequests}
+                        onSubmitRequest={handleSubmitSubjectRequest}
+                    />
                 </main>
             </div>
         </div>

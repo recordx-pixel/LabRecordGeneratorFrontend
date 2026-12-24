@@ -16,10 +16,22 @@ const FOCUSABLE_SELECTOR = [
  * - Traps Tab / Shift+Tab inside the dialog
  * - Closes on Escape (unless disabled)
  * - Locks body scroll while open
+ *
+ * Uses refs for onClose/disabled so typing inside modal inputs never re-triggers focus placement.
  */
 export default function useDialogFocus(isOpen, onClose, { disabled = false } = {}) {
     const dialogRef = useRef(null);
     const previousFocusRef = useRef(null);
+    const onCloseRef = useRef(onClose);
+    const disabledRef = useRef(disabled);
+
+    useEffect(() => {
+        onCloseRef.current = onClose;
+    }, [onClose]);
+
+    useEffect(() => {
+        disabledRef.current = disabled;
+    }, [disabled]);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -28,7 +40,6 @@ export default function useDialogFocus(isOpen, onClose, { disabled = false } = {
         const previousOverflow = document.body.style.overflow;
         document.body.style.overflow = "hidden";
 
-        // Move initial focus inside dialog if not already focused inside.
         const timer = requestAnimationFrame(() => {
             const container = dialogRef.current;
             if (!container) return;
@@ -39,9 +50,9 @@ export default function useDialogFocus(isOpen, onClose, { disabled = false } = {
         });
 
         const handleKeyDown = (event) => {
-            if (event.key === "Escape" && !disabled && onClose) {
+            if (event.key === "Escape" && !disabledRef.current && onCloseRef.current) {
                 event.preventDefault();
-                onClose();
+                onCloseRef.current();
                 return;
             }
 
@@ -80,7 +91,7 @@ export default function useDialogFocus(isOpen, onClose, { disabled = false } = {
                 prev.focus();
             }
         };
-    }, [isOpen, onClose, disabled]);
+    }, [isOpen]);
 
     return dialogRef;
 }

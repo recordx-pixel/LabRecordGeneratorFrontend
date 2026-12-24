@@ -78,6 +78,80 @@ export const deleteBugReport = async (reportId) => {
     return data;
 };
 
+export const createSubjectRequest = async (payload) => {
+    const response = await fetch(`${BASE_URL}/subject-requests`, {
+        method: "POST",
+        headers: getStudentHeaders(true),
+        body: JSON.stringify(payload)
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to submit subject request");
+    }
+
+    return data.request;
+};
+
+export const getMySubjectRequests = async () => {
+    const response = await fetch(`${BASE_URL}/subject-requests/mine`, {
+        headers: getStudentHeaders()
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to load your subject requests");
+    }
+
+    return Array.isArray(data.requests) ? data.requests : [];
+};
+
+export const getAdminSubjectRequests = async (status = "all") => {
+    const query = status && status !== "all" ? `?status=${encodeURIComponent(status)}` : "";
+    const response = await fetch(`${BASE_URL}/subject-requests${query}`, {
+        headers: getAdminHeaders()
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to load subject requests");
+    }
+
+    return {
+        requests: Array.isArray(data.requests) ? data.requests : [],
+        counts: data.counts || { total: 0, pending: 0, approved: 0, rejected: 0 }
+    };
+};
+
+export const reviewSubjectRequest = async (requestId, payload) => {
+    const response = await fetch(`${BASE_URL}/subject-requests/${requestId}`, {
+        method: "PATCH",
+        headers: getAdminHeaders(true),
+        body: JSON.stringify(payload)
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to update subject request");
+    }
+
+    return data;
+};
+
+export const deleteSubjectRequest = async (requestId) => {
+    const response = await fetch(`${BASE_URL}/subject-requests/${requestId}`, {
+        method: "DELETE",
+        headers: getAdminHeaders()
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to delete subject request");
+    }
+
+    return data;
+};
+
 export const verifyEmail = async (token) => {
     const response = await fetch(
         `${BASE_URL}/auth/student/verify-email?token=${encodeURIComponent(token)}`

@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { BookOpen, FlaskConical, Bug } from "lucide-react";
+import { BookOpen, FlaskConical, Bug, BookPlus } from "lucide-react";
 import Sidebar from "../components/Sidebar";
 import Header from "../components/Header";
 import SubjectList from "../components/SubjectList";
 import ExperimentList from "../components/ExperimentList";
 import BugReportList from "../components/BugReportList";
+import SubjectRequestList from "../components/SubjectRequestList";
 import SubjectFormModal from "../components/SubjectFormModal";
 import DeleteConfirmation from "../components/DeleteConfirmation";
 import Toast from "../components/Toast";
@@ -34,6 +35,11 @@ export default function AdminPage() {
     const [bugCounts, setBugCounts] = useState({ total: 0, open: 0, in_progress: 0, resolved: 0 });
     const [loadingBugs, setLoadingBugs] = useState(false);
     const [deletingBugReport, setDeletingBugReport] = useState(null);
+
+    const [subjectRequests, setSubjectRequests] = useState([]);
+    const [requestCounts, setRequestCounts] = useState({ total: 0, pending: 0, approved: 0, rejected: 0 });
+    const [loadingRequests, setLoadingRequests] = useState(false);
+    const [deletingSubjectRequest, setDeletingSubjectRequest] = useState(null);
 
     const [toast, setToast] = useState({ type: "", message: "" });
 
@@ -99,9 +105,24 @@ export default function AdminPage() {
         }
     };
 
+    const fetchSubjectRequests = async () => {
+        try {
+            setLoadingRequests(true);
+            const data = await api.getAdminSubjectRequests("all");
+            setSubjectRequests(data.requests);
+            setRequestCounts(data.counts);
+        } catch (error) {
+            console.error("Failed to fetch subject requests:", error);
+            showToast("error", error.message || "Failed to load subject requests.");
+        } finally {
+            setLoadingRequests(false);
+        }
+    };
+
     useEffect(() => {
         fetchSubjects();
         fetchBugReports();
+        fetchSubjectRequests();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -233,6 +254,44 @@ export default function AdminPage() {
         }
     };
 
+    const handleReviewSubjectRequest = async (requestId, payload) => {
+        try {
+            const result = await api.reviewSubjectRequest(requestId, payload);
+            const summary = result?.catalogSummary;
+            if (summary) {
+                showToast(
+                    "success",
+                    `Approved ${summary.subjectCode} (${summary.addedExperiments} experiment(s) added to catalog).`
+                );
+                await fetchSubjects();
+            } else {
+                showToast("success", result.message || "Subject request updated.");
+            }
+            await fetchSubjectRequests();
+            return result;
+        } catch (error) {
+            console.error(error);
+            showToast("error", error.message || "Failed to update subject request.");
+            return null;
+        }
+    };
+
+    const handleDeleteSubjectRequestConfirm = async () => {
+        if (!deletingSubjectRequest?._id) return;
+        try {
+            setIsDeleting(true);
+            await api.deleteSubjectRequest(deletingSubjectRequest._id);
+            showToast("success", "Subject request deleted.");
+            setDeletingSubjectRequest(null);
+            await fetchSubjectRequests();
+        } catch (error) {
+            console.error(error);
+            showToast("error", error.message || "Failed to delete subject request.");
+        } finally {
+            setIsDeleting(false);
+        }
+    };
+
     return (
         <div className="app-container">
             <a href="#admin-main-content" className="skip-link">
@@ -243,6 +302,7 @@ export default function AdminPage() {
                 setActiveTab={setActiveTab}
                 subjectCount={subjects.length}
                 experimentCount={experiments.length}
+                pendingRequestCount={requestCounts.pending}
                 openBugCount={bugCounts.open}
                 isOpen={mobileMenuOpen}
                 onClose={() => setMobileMenuOpen(false)}
@@ -255,12 +315,16 @@ export default function AdminPage() {
                             ? "Subjects Catalog"
                             : activeTab === "experiments"
                               ? "Experiments Manager"
-                              : "Bug Reports"
+                              : activeTab === "requests"
+                                ? "Subject Requests"
+                                : "Bug Reports"
                     }
                     subtitle={
                         activeTab === "bugs"
                             ? "Review, triage, and resolve issues reported by students."
-                            : "Manage course subjects, experiment entries, and GitHub reference links."
+                            : activeTab === "requests"
+                              ? "Review student requests for new subjects, experiments, and GitHub links."
+                              : "Manage course subjects, experiment entries, and GitHub reference links."
                     }
                     onOpenMenu={() => setMobileMenuOpen(true)}
                 />
@@ -301,6 +365,15 @@ export default function AdminPage() {
                         </div>
                         <div className="summary-item">
                             <span className="summary-label">
+                                <BookPlus size={13} />
+                                Pending Requests
+                            </span>
+                            <span className={`summary-value ${requestCounts.pending > 0 ? "warning" : "success"}`}>
+                                {requestCounts.pending}
+                            </span>
+                        </div>
+                        <div className="summary-item">
+                            <span className="summary-label">
                                 <Bug size={13} />
                                 Open Bugs
                             </span>
@@ -333,6 +406,15 @@ export default function AdminPage() {
                             onDeleteExperiment={(exp) => setDeletingExperiment(exp)}
                             editingExperiment={editingExperiment}
                             setEditingExperiment={setEditingExperiment}
+                        />
+                    ) : activeTab === "requests" ? (
+                        <SubjectRequestList
+                            requests={subjectRequests}
+                            counts={requestCounts}
+                            isLoading={loadingRequests}
+                            onRefresh={fetchSubjectRequests}
+                            onReviewRequest={handleReviewSubjectRequest}
+                            onDeleteRequest={(reqItem) => setDeletingSubjectRequest(reqItem)}
                         />
                     ) : (
                         <BugReportList
@@ -390,6 +472,21 @@ export default function AdminPage() {
                         confirmLabel="Delete Report"
                         onConfirm={handleDeleteBugReportConfirm}
                         onCancel={() => setDeletingBugReport(null)}
+                        isDeleting={isDeleting}
+                    />
+
+                    <DeleteConfirmation
+                        isOpen={Boolean(deletingSubjectRequest)}
+                        title="Delete Subject Request"
+                        itemName={
+                            deletingSubjectRequest
+                                ? `${deletingSubjectRequest.subjectCode} — ${deletingSubjectRequest.subjectName}`
+                                : ""
+                        }
+                        description="This student subject request will be permanently deleted."
+                        confirmLabel="Delete Request"
+                        onConfirm={handleDeleteSubjectRequestConfirm}
+                        onCancel={() => setDeletingSubjectRequest(null)}
                         isDeleting={isDeleting}
                     />
                 </main>

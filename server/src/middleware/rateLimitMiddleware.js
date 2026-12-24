@@ -155,6 +155,13 @@ const bugReportLimiter = createRateLimiter({
     message: "Too many bug reports submitted from this network."
 });
 
+const subjectRequestLimiter = createRateLimiter({
+    name: "subject-request",
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: "Too many subject requests submitted."
+});
+
 module.exports = {
     createRateLimiter,
     adminLoginLimiter,
@@ -163,5 +170,6 @@ module.exports = {
     studentRegisterLimiter,
     verifyEmailLimiter,
     googleAuthLimiter,
-    bugReportLimiter
+    bugReportLimiter,
+    subjectRequestLimiter
 };
