@@ -1,5 +1,27 @@
 const Experiment = require("../models/Experiment");
 
+const normalizeKeywords = (raw) => {
+    const items = Array.isArray(raw)
+        ? raw
+        : typeof raw === "string"
+          ? raw.split(",")
+          : [];
+
+    const seen = new Set();
+    const result = [];
+
+    for (const item of items) {
+        const cleaned = String(item || "").trim().toLowerCase().slice(0, 60);
+        if (cleaned && !seen.has(cleaned)) {
+            seen.add(cleaned);
+            result.push(cleaned);
+            if (result.length >= 25) break;
+        }
+    }
+
+    return result;
+};
+
 const getExperimentsBySubject = async (req, res) => {
     try {
         const experiments = await Experiment.find({
@@ -26,7 +48,8 @@ const createExperiment = async (req, res) => {
         const {
             experimentNumber,
             experimentTitle,
-            githubUrl
+            githubUrl,
+            keywords
         } = req.body;
 
         if (!experimentNumber || !experimentTitle || !githubUrl) {
@@ -75,7 +98,8 @@ const createExperiment = async (req, res) => {
             experimentNumber,
             experimentTitle,
             githubUrl,
-            repositoryName
+            repositoryName,
+            keywords: normalizeKeywords(keywords)
         });
 
         res.status(201).json({
@@ -98,7 +122,8 @@ const updateExperiment = async (req, res) => {
         const {
             experimentNumber,
             experimentTitle,
-            githubUrl
+            githubUrl,
+            keywords
         } = req.body;
 
         if (!experimentNumber || !experimentTitle || !githubUrl) {
@@ -142,16 +167,21 @@ const updateExperiment = async (req, res) => {
 
         const repositoryName = pathParts[1];
 
+        const updateFields = {
+            experimentNumber,
+            experimentTitle,
+            githubUrl,
+            repositoryName
+        };
+        if (keywords !== undefined) {
+            updateFields.keywords = normalizeKeywords(keywords);
+        }
+
         const experiment = await Experiment.findByIdAndUpdate(
             req.params.experimentId,
+            updateFields,
             {
-                experimentNumber,
-                experimentTitle,
-                githubUrl,
-                repositoryName
-            },
-            {
-                new: true,
+                returnDocument: "after",
                 runValidators: true
             }
         );

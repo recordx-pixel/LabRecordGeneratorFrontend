@@ -29,6 +29,11 @@ const experimentSchema = new mongoose.Schema(
             type: String,
             required: true,
             trim: true
+        },
+
+        keywords: {
+            type: [String],
+            default: []
         }
     },
     {
