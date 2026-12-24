@@ -6,7 +6,7 @@ const getClientIp = (req) => {
 };
 
 const createRateLimiter = ({
-    name = "default",
+    name = "",
     windowMs = 15 * 60 * 1000,
     max = 15,
     message = "Too many requests. Please try again later.",
@@ -148,6 +148,13 @@ const googleAuthLimiter = createRateLimiter({
     message: "Too many Google authentication requests."
 });
 
+const bugReportLimiter = createRateLimiter({
+    name: "bug-report",
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    message: "Too many bug reports submitted from this network."
+});
+
 module.exports = {
     createRateLimiter,
     adminLoginLimiter,
@@ -155,5 +162,6 @@ module.exports = {
     studentLoginIpLimiter,
     studentRegisterLimiter,
     verifyEmailLimiter,
-    googleAuthLimiter
+    googleAuthLimiter,
+    bugReportLimiter
 };
