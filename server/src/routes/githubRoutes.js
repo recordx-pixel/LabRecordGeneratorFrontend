@@ -12,23 +12,23 @@ const {
     disconnectGitHub
 } = require("../controllers/githubController");
 
-const { requireStudent } = require("../middleware/authMiddleware");
+const { requireStudentOrAdmin } = require("../middleware/authMiddleware");
 
 const router = express.Router();
 
-// Initiate GitHub OAuth flow for connecting a first or additional account.
-router.get("/connect", requireStudent, connectGitHub);
+// Initiate GitHub OAuth flow for connecting a first or additional account (student or admin).
+router.get("/connect", requireStudentOrAdmin, connectGitHub);
 
 // GitHub redirects the browser here after authorization.
 router.get("/callback", githubCallback);
 
 // Connection management & public repository fetch across connected accounts.
-router.get("/status", requireStudent, getGitHubStatus);
-router.get("/repos", requireStudent, getGitHubRepositories);
-router.get("/repos/:owner/:repo/files", requireStudent, getGitHubRepositoryFiles);
-router.post("/fork", requireStudent, forkGitHubRepositories);
-router.post("/accounts/:githubId/primary", requireStudent, setPrimaryGitHubAccount);
-router.delete("/accounts/:githubId", requireStudent, removeGitHubAccount);
-router.post("/disconnect", requireStudent, disconnectGitHub);
+router.get("/status", requireStudentOrAdmin, getGitHubStatus);
+router.get("/repos", requireStudentOrAdmin, getGitHubRepositories);
+router.get("/repos/:owner/:repo/files", requireStudentOrAdmin, getGitHubRepositoryFiles);
+router.post("/fork", requireStudentOrAdmin, forkGitHubRepositories);
+router.post("/accounts/:githubId/primary", requireStudentOrAdmin, setPrimaryGitHubAccount);
+router.delete("/accounts/:githubId", requireStudentOrAdmin, removeGitHubAccount);
+router.post("/disconnect", requireStudentOrAdmin, disconnectGitHub);
 
 module.exports = router;

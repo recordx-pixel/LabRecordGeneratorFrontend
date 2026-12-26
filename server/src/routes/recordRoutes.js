@@ -6,17 +6,13 @@ const {
     generateQrCodes
 } = require("../controllers/recordController");
 
-const { requireStudent } = require("../middleware/authMiddleware");
+const { requireStudentOrAdmin } = require("../middleware/authMiddleware");
 
 const router = express.Router();
 
-// Students must log in before generating a record.
-router.post("/generate", requireStudent, generateRecord);
-
-// Students must log in before downloading a record PDF.
-router.post("/pdf", requireStudent, generatePdf);
-
-// Generate scannable QR code data URLs matching pdfService.js options.
-router.post("/qr-codes", requireStudent, generateQrCodes);
+// Both students and admins can generate, preview, and download laboratory records.
+router.post("/generate", requireStudentOrAdmin, generateRecord);
+router.post("/pdf", requireStudentOrAdmin, generatePdf);
+router.post("/qr-codes", requireStudentOrAdmin, generateQrCodes);
 
 module.exports = router;

@@ -2,6 +2,7 @@ const axios = require("axios");
 const crypto = require("crypto");
 
 const Student = require("../models/Student");
+const AdminGitHub = require("../models/AdminGitHub");
 const {
     getUserRepositories,
     getRepositoryMarkdownFiles,
@@ -32,6 +33,34 @@ const redirectToStudentPortal = (res, params = {}) => {
         }
     });
     return res.redirect(url.toString());
+};
+
+const redirectToAdminPortal = (res, params = {}) => {
+    const url = new URL(`${getClientBaseUrl()}/admin`);
+    Object.entries(params).forEach(([key, value]) => {
+        if (value !== undefined && value !== null && value !== "") {
+            url.searchParams.set(key, String(value));
+        }
+    });
+    return res.redirect(url.toString());
+};
+
+const findGitHubOwnerDoc = async (req, selectFields = "") => {
+    if (req.student?.studentId) {
+        const query = Student.findById(req.student.studentId);
+        return selectFields ? query.select(selectFields) : query;
+    }
+    if (req.user?.role === "admin") {
+        const adminKey = req.user.username || "admin";
+        await AdminGitHub.findOneAndUpdate(
+            { adminKey },
+            { $setOnInsert: { adminKey } },
+            { upsert: true, returnDocument: "after" }
+        );
+        const query = AdminGitHub.findOne({ adminKey });
+        return selectFields ? query.select(selectFields) : query;
+    }
+    return null;
 };
 
 const escapeHtml = (value) =>
@@ -247,20 +276,37 @@ const connectGitHub = async (req, res) => {
         const expiresAt = new Date(Date.now() + OAUTH_STATE_TTL_MS);
         const mode = req.query.mode === "link" ? "copy_link" : "redirect";
 
-        const student = await Student.findByIdAndUpdate(
-            req.student.studentId,
-            {
-                githubOAuthStateHash: stateHash,
-                githubOAuthStateExpiresAt: expiresAt,
-                githubOAuthMode: mode
-            },
-            { returnDocument: "after" }
-        );
+        let ownerDoc;
+        if (req.student?.studentId) {
+            ownerDoc = await Student.findByIdAndUpdate(
+                req.student.studentId,
+                {
+                    githubOAuthStateHash: stateHash,
+                    githubOAuthStateExpiresAt: expiresAt,
+                    githubOAuthMode: mode
+                },
+                { returnDocument: "after" }
+            );
+        } else if (req.user?.role === "admin") {
+            const adminKey = req.user.username || "admin";
+            ownerDoc = await AdminGitHub.findOneAndUpdate(
+                { adminKey },
+                {
+                    $set: {
+                        adminKey,
+                        githubOAuthStateHash: stateHash,
+                        githubOAuthStateExpiresAt: expiresAt,
+                        githubOAuthMode: mode
+                    }
+                },
+                { upsert: true, returnDocument: "after" }
+            );
+        }
 
-        if (!student) {
+        if (!ownerDoc) {
             return res.status(404).json({
                 success: false,
-                message: "Student account not found"
+                message: "Account not found"
             });
         }
 
@@ -340,13 +386,14 @@ const githubCallback = async (req, res) => {
         const stateHash = hashOAuthState(state.trim());
 
         // Atomically verify existence, check expiry, and consume the one-time state.
+        let isAdminCallback = false;
         const preDoc = await Student.findOne({
             githubOAuthStateHash: stateHash,
             githubOAuthStateExpiresAt: { $gt: new Date() }
         }).select("+githubOAuthMode");
         isCopyLink = preDoc?.githubOAuthMode === "copy_link";
 
-        const student = await Student.findOneAndUpdate(
+        let student = await Student.findOneAndUpdate(
             {
                 githubOAuthStateHash: stateHash,
                 githubOAuthStateExpiresAt: { $gt: new Date() }
@@ -360,6 +407,31 @@ const githubCallback = async (req, res) => {
             },
             { returnDocument: "after" }
         ).select("+githubAccessToken +githubAccounts.accessToken");
+
+        if (!student) {
+            const preAdmin = await AdminGitHub.findOne({
+                githubOAuthStateHash: stateHash,
+                githubOAuthStateExpiresAt: { $gt: new Date() }
+            }).select("+githubOAuthMode");
+            if (preAdmin) {
+                isAdminCallback = true;
+                isCopyLink = preAdmin.githubOAuthMode === "copy_link";
+                student = await AdminGitHub.findOneAndUpdate(
+                    {
+                        githubOAuthStateHash: stateHash,
+                        githubOAuthStateExpiresAt: { $gt: new Date() }
+                    },
+                    {
+                        $unset: {
+                            githubOAuthStateHash: 1,
+                            githubOAuthStateExpiresAt: 1,
+                            githubOAuthMode: 1
+                        }
+                    },
+                    { returnDocument: "after" }
+                ).select("+githubAccessToken +githubAccounts.accessToken");
+            }
+        }
 
         if (!student) {
             return finishCallback(res, isCopyLink, {
@@ -483,6 +555,12 @@ const githubCallback = async (req, res) => {
         }
         clearUserRepositoryCache(githubUser.login);
 
+        if (isAdminCallback) {
+            return redirectToAdminPortal(res, {
+                github: "connected",
+                account: githubUsername
+            });
+        }
         return finishCallback(res, isCopyLink, {
             ok: true,
             title: "GitHub Account Connected",
@@ -511,12 +589,12 @@ const githubCallback = async (req, res) => {
 
 const getGitHubStatus = async (req, res) => {
     try {
-        const student = await Student.findById(req.student.studentId);
+        const student = await findGitHubOwnerDoc(req);
 
         if (!student) {
             return res.status(404).json({
                 success: false,
-                message: "Student account not found"
+                message: "Account not found"
             });
         }
 
@@ -544,14 +622,15 @@ const getGitHubStatus = async (req, res) => {
 
 const getGitHubRepositories = async (req, res) => {
     try {
-        const student = await Student.findById(req.student.studentId).select(
+        const student = await findGitHubOwnerDoc(
+            req,
             "+githubAccessToken +githubAccounts.accessToken"
         );
 
         if (!student) {
             return res.status(404).json({
                 success: false,
-                message: "Student account not found"
+                message: "Account not found"
             });
         }
 
@@ -615,14 +694,15 @@ const getGitHubRepositories = async (req, res) => {
 const setPrimaryGitHubAccount = async (req, res) => {
     try {
         const targetId = String(req.params.githubId || "").trim();
-        const student = await Student.findById(req.student.studentId).select(
+        const student = await findGitHubOwnerDoc(
+            req,
             "+githubAccessToken +githubAccounts.accessToken"
         );
 
         if (!student) {
             return res.status(404).json({
                 success: false,
-                message: "Student account not found"
+                message: "Account not found"
             });
         }
 
@@ -666,14 +746,15 @@ const setPrimaryGitHubAccount = async (req, res) => {
 const removeGitHubAccount = async (req, res) => {
     try {
         const targetId = String(req.params.githubId || "").trim();
-        const student = await Student.findById(req.student.studentId).select(
+        const student = await findGitHubOwnerDoc(
+            req,
             "+githubAccessToken +githubAccounts.accessToken"
         );
 
         if (!student) {
             return res.status(404).json({
                 success: false,
-                message: "Student account not found"
+                message: "Account not found"
             });
         }
 
@@ -720,34 +801,33 @@ const removeGitHubAccount = async (req, res) => {
 
 const disconnectGitHub = async (req, res) => {
     try {
-        const student = await Student.findById(req.student.studentId).select(
+        const ownerDoc = await findGitHubOwnerDoc(
+            req,
             "+githubAccessToken +githubAccounts.accessToken"
         );
 
-        if (!student) {
+        if (!ownerDoc) {
             return res.status(404).json({
                 success: false,
-                message: "Student account not found"
+                message: "Account not found"
             });
         }
 
-        const accounts = getNormalizedAccounts(student);
+        const accounts = getNormalizedAccounts(ownerDoc);
         const usernamesToClear = [
-            student.githubUsername,
+            ownerDoc.githubUsername,
             ...accounts.map((acc) => acc.username)
         ].filter(Boolean);
 
-        await Student.findByIdAndUpdate(req.student.studentId, {
-            githubConnected: false,
-            githubConnectedAt: null,
-            $set: { githubAccounts: [] },
-            $unset: {
-                githubId: 1,
-                githubAccessToken: 1,
-                githubOAuthStateHash: 1,
-                githubOAuthStateExpiresAt: 1
-            }
-        });
+        ownerDoc.githubConnected = false;
+        ownerDoc.githubConnectedAt = null;
+        ownerDoc.githubUsername = "";
+        ownerDoc.githubAccounts = [];
+        ownerDoc.githubId = undefined;
+        ownerDoc.githubAccessToken = undefined;
+        ownerDoc.githubOAuthStateHash = undefined;
+        ownerDoc.githubOAuthStateExpiresAt = undefined;
+        await ownerDoc.save();
 
         usernamesToClear.forEach(clearUserRepositoryCache);
 
@@ -779,8 +859,9 @@ const getGitHubRepositoryFiles = async (req, res) => {
         }
 
         let accessToken = null;
-        if (req.student?.studentId) {
-            const studentDoc = await Student.findById(req.student.studentId).select(
+        if (req.student?.studentId || req.user?.role === "admin") {
+            const studentDoc = await findGitHubOwnerDoc(
+                req,
                 "+githubAccessToken +githubAccounts.accessToken"
             );
             const accounts = studentDoc ? getNormalizedAccounts(studentDoc) : [];
@@ -861,13 +942,14 @@ const forkGitHubRepositories = async (req, res) => {
             });
         }
 
-        const studentDoc = await Student.findById(req.student.studentId).select(
+        const studentDoc = await findGitHubOwnerDoc(
+            req,
             "+githubAccessToken +githubAccounts.accessToken"
         );
         if (!studentDoc) {
             return res.status(404).json({
                 success: false,
-                message: "Student account not found"
+                message: "Account not found"
             });
         }
 

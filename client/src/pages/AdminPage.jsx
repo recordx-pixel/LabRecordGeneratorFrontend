@@ -6,6 +6,7 @@ import SubjectList from "../components/SubjectList";
 import ExperimentList from "../components/ExperimentList";
 import BugReportList from "../components/BugReportList";
 import SubjectRequestList from "../components/SubjectRequestList";
+import AdminRecordGenerator from "../components/AdminRecordGenerator";
 import SubjectFormModal from "../components/SubjectFormModal";
 import DeleteConfirmation from "../components/DeleteConfirmation";
 import Toast from "../components/Toast";
@@ -123,6 +124,18 @@ export default function AdminPage() {
         fetchSubjects();
         fetchBugReports();
         fetchSubjectRequests();
+        const params = new URLSearchParams(window.location.search);
+        const ghStatus = params.get("github");
+        if (ghStatus === "connected") {
+            const acct = params.get("account");
+            setActiveTab("generator");
+            showToast("success", acct ? `Connected GitHub account @${acct}.` : "GitHub account connected.");
+            window.history.replaceState({}, "", "/admin");
+        } else if (ghStatus === "error") {
+            setActiveTab("generator");
+            showToast("error", "Unable to connect GitHub account.");
+            window.history.replaceState({}, "", "/admin");
+        }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -315,16 +328,20 @@ export default function AdminPage() {
                             ? "Subjects Catalog"
                             : activeTab === "experiments"
                               ? "Experiments Manager"
-                              : activeTab === "requests"
-                                ? "Subject Requests"
-                                : "Bug Reports"
+                              : activeTab === "generator"
+                                ? "Record Generator"
+                                : activeTab === "requests"
+                                  ? "Subject Requests"
+                                  : "Bug Reports"
                     }
                     subtitle={
                         activeTab === "bugs"
                             ? "Review, triage, and resolve issues reported by students."
                             : activeTab === "requests"
                               ? "Review student requests for new subjects, experiments, and GitHub links."
-                              : "Manage course subjects, experiment entries, and GitHub reference links."
+                              : activeTab === "generator"
+                                ? "Generate, preview, and export student laboratory record PDFs using public GitHub accounts."
+                                : "Manage course subjects, experiment entries, and GitHub reference links."
                     }
                     onOpenMenu={() => setMobileMenuOpen(true)}
                 />
@@ -406,6 +423,11 @@ export default function AdminPage() {
                             onDeleteExperiment={(exp) => setDeletingExperiment(exp)}
                             editingExperiment={editingExperiment}
                             setEditingExperiment={setEditingExperiment}
+                        />
+                    ) : activeTab === "generator" ? (
+                        <AdminRecordGenerator
+                            subjects={subjects}
+                            showToast={showToast}
                         />
                     ) : activeTab === "requests" ? (
                         <SubjectRequestList

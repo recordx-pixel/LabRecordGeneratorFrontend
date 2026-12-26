@@ -358,10 +358,12 @@ export const deleteExperiment = async (experimentId) => {
 
 
 const getStudentHeaders = (includeJson = false) => {
-    const token = localStorage.getItem("recordx_student_token");
+    const token =
+        localStorage.getItem("recordx_student_token") ||
+        localStorage.getItem("recordx_admin_token");
 
     if (!token) {
-        throw new Error("Student login required. Please sign in again.");
+        throw new Error("Login required. Please sign in again.");
     }
 
     const headers = {
@@ -519,10 +521,20 @@ export const disconnectGitHub = async () => {
     return data;
 };
 
+const getRecordHeaders = (json = true) => {
+    const studentToken = localStorage.getItem("recordx_student_token");
+    const adminToken = localStorage.getItem("recordx_admin_token");
+    const token = studentToken || adminToken;
+    const headers = {};
+    if (json) headers["Content-Type"] = "application/json";
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return headers;
+};
+
 export const generateRecord = async (recordPayload) => {
     const response = await fetch(`${BASE_URL}/records/generate`, {
         method: "POST",
-        headers: getStudentHeaders(true),
+        headers: getRecordHeaders(true),
         body: JSON.stringify(recordPayload)
     });
 
@@ -543,7 +555,7 @@ export const generateRecord = async (recordPayload) => {
 export const generateQrCodes = async (urls = []) => {
     const response = await fetch(`${BASE_URL}/records/qr-codes`, {
         method: "POST",
-        headers: getStudentHeaders(true),
+        headers: getRecordHeaders(true),
         body: JSON.stringify({ urls })
     });
     const data = await response.json();
@@ -558,7 +570,7 @@ export const generateQrCodes = async (urls = []) => {
 export const generateRecordPdf = async (recordData) => {
     const response = await fetch(`${BASE_URL}/records/pdf`, {
         method: "POST",
-        headers: getStudentHeaders(true),
+        headers: getRecordHeaders(true),
         body: JSON.stringify(recordData)
     });
 

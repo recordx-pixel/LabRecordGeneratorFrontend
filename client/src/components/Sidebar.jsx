@@ -1,6 +1,6 @@
 import React from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { BookOpen, FlaskConical, GraduationCap, LogOut, X, Bug, BookPlus } from "lucide-react";
+import { BookOpen, FlaskConical, GraduationCap, LogOut, X, Bug, BookPlus, FileText } from "lucide-react";
 import DeveloperProfile from "./DeveloperProfile";
 
 export default function Sidebar({
@@ -87,6 +87,16 @@ export default function Sidebar({
                             <span>Experiments</span>
                         </span>
                         <span className="nav-count">{experimentCount}</span>
+                    </button>
+                    <button
+                        type="button"
+                        className={`nav-item ${activeTab === "generator" ? "active" : ""}`}
+                        onClick={() => handleSelectTab("generator")}
+                    >
+                        <span className="nav-item-main">
+                            <FileText size={16} />
+                            <span>Record Generator</span>
+                        </span>
                     </button>
                     <button
                         type="button"
