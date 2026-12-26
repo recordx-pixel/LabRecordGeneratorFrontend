@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
     CheckCircle2,
     AlertCircle,
@@ -11,14 +11,11 @@ import {
     RefreshCw,
     Monitor,
     LayoutList,
-    FileCheck,
+    FileText,
     Search,
     X,
     BookOpen,
-    FolderGit2,
-    Code2,
-    Copy,
-    Check
+    FolderGit2
 } from "lucide-react";
 import DatePicker from "./DatePicker";
 import PdfPreviewModal from "./PdfPreviewModal";
@@ -36,78 +33,62 @@ export default function RecordPreview({
     isDownloadingPdf,
     onReset
 }) {
-    const [viewMode, setViewMode] = useState("editor"); // "editor" | "json" | "sheet"
+    const [viewMode, setViewMode] = useState("editor"); // "editor" | "preview"
     const [matchFilter, setMatchFilter] = useState("all"); // "all" | "matched" | "unmatched"
     const [searchQuery, setSearchQuery] = useState("");
     const [pickingExpIndex, setPickingExpIndex] = useState(null);
-
-    // Editable JSON Preview states
-    const [jsonDraft, setJsonDraft] = useState("");
-    const [jsonError, setJsonError] = useState("");
-    const [jsonApplied, setJsonApplied] = useState(false);
-    const [jsonCopied, setJsonCopied] = useState(false);
 
     const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
     const [previewPdfBlobUrl, setPreviewPdfBlobUrl] = useState(null);
     const [isGeneratingBrowserPreview, setIsGeneratingBrowserPreview] = useState(false);
     const [previewError, setPreviewError] = useState("");
+    const blobUrlRef = useRef(null);
+
+    useEffect(() => {
+        return () => {
+            if (blobUrlRef.current) {
+                window.URL.revokeObjectURL(blobUrlRef.current);
+                blobUrlRef.current = null;
+            }
+        };
+    }, []);
 
     if (!record) return null;
 
-    const openJsonView = () => {
-        setJsonDraft(JSON.stringify(record, null, 2));
-        setJsonError("");
-        setJsonApplied(false);
-        setViewMode("json");
-    };
-
-    const handleFormatJson = () => {
+    const loadBackendPdfPreview = async () => {
         try {
-            const parsed = JSON.parse(jsonDraft);
-            setJsonDraft(JSON.stringify(parsed, null, 2));
-            setJsonError("");
+            setIsGeneratingBrowserPreview(true);
+            setPreviewError("");
+
+            const previewPayload = {
+                ...record,
+                declaration: {
+                    ...record.declaration,
+                    confirmed: true,
+                    date: record.declaration?.date || new Date().toLocaleDateString("en-GB")
+                }
+            };
+
+            const blob = await api.generateRecordPdf(previewPayload);
+            const url = window.URL.createObjectURL(blob);
+            if (blobUrlRef.current) {
+                window.URL.revokeObjectURL(blobUrlRef.current);
+            }
+            blobUrlRef.current = url;
+            setPreviewPdfBlobUrl(url);
+            return url;
         } catch (err) {
-            setJsonError(`Invalid JSON: ${err.message}`);
+            console.error("Backend PDF preview error:", err);
+            setPreviewError(err.message || "Failed to generate PDF preview.");
+            return null;
+        } finally {
+            setIsGeneratingBrowserPreview(false);
         }
     };
 
-    const handleCopyJson = async () => {
-        try {
-            await navigator.clipboard.writeText(jsonDraft);
-            setJsonCopied(true);
-            setTimeout(() => setJsonCopied(false), 2000);
-        } catch {
-            setJsonError("Unable to access clipboard. Please select and copy manually.");
-        }
-    };
-
-    const handleApplyJson = () => {
-        try {
-            const parsed = JSON.parse(jsonDraft);
-            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-                setJsonError("Root value must be a JSON object.");
-                return;
-            }
-            if (!parsed.student || typeof parsed.student !== "object") {
-                setJsonError("Missing or invalid 'student' object.");
-                return;
-            }
-            if (!parsed.subject || typeof parsed.subject !== "object") {
-                setJsonError("Missing or invalid 'subject' object.");
-                return;
-            }
-            if (!Array.isArray(parsed.experiments)) {
-                setJsonError("'experiments' must be an array.");
-                return;
-            }
-            setRecord(parsed);
-            setJsonDraft(JSON.stringify(parsed, null, 2));
-            setJsonError("");
-            setJsonApplied(true);
-            setTimeout(() => setJsonApplied(false), 2500);
-        } catch (err) {
-            setJsonError(`Invalid JSON: ${err.message}`);
-        }
+    const openPdfPreviewTab = () => {
+        setViewMode("preview");
+        loadBackendPdfPreview();
     };
 
     const handleStudentChange = (field, value) => {
@@ -220,29 +201,8 @@ export default function RecordPreview({
     };
 
     const handleOpenBrowserPreview = async () => {
-        try {
-            setIsGeneratingBrowserPreview(true);
-            setPreviewError("");
-
-            const previewPayload = {
-                ...record,
-                declaration: {
-                    ...record.declaration,
-                    confirmed: true,
-                    date: record.declaration?.date || new Date().toLocaleDateString("en-GB")
-                }
-            };
-
-            const blob = await api.generateRecordPdf(previewPayload);
-            const url = window.URL.createObjectURL(blob);
-            setPreviewPdfBlobUrl(url);
-            setIsPreviewModalOpen(true);
-        } catch (err) {
-            console.error("Browser preview error:", err);
-            setPreviewError(err.message || "Failed to generate PDF preview.");
-        } finally {
-            setIsGeneratingBrowserPreview(false);
-        }
+        setIsPreviewModalOpen(true);
+        await loadBackendPdfPreview();
     };
 
     const handleOpenNewWindowDirectly = async () => {
@@ -324,22 +284,12 @@ export default function RecordPreview({
                             <button
                                 type="button"
                                 role="tab"
-                                aria-selected={viewMode === "json"}
-                                className={`btn-mode-toggle ${viewMode === "json" ? "active" : ""}`}
-                                onClick={openJsonView}
+                                aria-selected={viewMode === "preview"}
+                                className={`btn-mode-toggle ${viewMode === "preview" ? "active" : ""}`}
+                                onClick={openPdfPreviewTab}
                             >
-                                <Code2 size={14} />
-                                <span>JSON Preview</span>
-                            </button>
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={viewMode === "sheet"}
-                                className={`btn-mode-toggle ${viewMode === "sheet" ? "active" : ""}`}
-                                onClick={() => setViewMode("sheet")}
-                            >
-                                <FileCheck size={14} />
-                                <span>Document Sheet</span>
+                                <FileText size={14} />
+                                <span>PDF Preview</span>
                             </button>
                         </div>
 
@@ -731,193 +681,71 @@ export default function RecordPreview({
                         )}
                     </div>
                 </section>
-            ) : viewMode === "json" ? (
-                /* View Mode 2: Editable JSON Preview */
-                <section className="panel" aria-label="Editable JSON record preview">
-                    <div className="json-editor-header">
-                        <div className="json-editor-status">
-                            <Code2 size={15} className="text-primary" aria-hidden="true" />
-                            <span>Editable Record JSON</span>
-                            {jsonApplied && (
-                                <span className="status-badge-success">
-                                    <CheckCircle2 size={12} />
-                                    <span>Changes applied</span>
-                                </span>
-                            )}
-                            {jsonError && (
-                                <span className="badge badge-neutral" style={{ color: "var(--danger-text)" }}>
-                                    Syntax error
-                                </span>
-                            )}
-                        </div>
-                        <div className="modal-footer-group">
-                            <button
-                                type="button"
-                                className="btn btn-secondary btn-xs"
-                                onClick={handleFormatJson}
-                            >
-                                Format
-                            </button>
-                            <button
-                                type="button"
-                                className="btn btn-secondary btn-xs"
-                                onClick={handleCopyJson}
-                            >
-                                {jsonCopied ? <Check size={12} /> : <Copy size={12} />}
-                                <span>{jsonCopied ? "Copied" : "Copy"}</span>
-                            </button>
-                            <button
-                                type="button"
-                                className="btn btn-secondary btn-xs"
-                                onClick={openJsonView}
-                            >
-                                Reset JSON
-                            </button>
-                            <button
-                                type="button"
-                                className="btn btn-primary btn-xs"
-                                onClick={handleApplyJson}
-                            >
-                                Apply Changes
-                            </button>
-                        </div>
-                    </div>
-
-                    <label htmlFor="record-json-editor" className="sr-only">
-                        Editable JSON representation of the laboratory record
-                    </label>
-                    <textarea
-                        id="record-json-editor"
-                        className="json-editor-textarea"
-                        value={jsonDraft}
-                        onChange={(e) => {
-                            setJsonDraft(e.target.value);
-                            if (jsonError) setJsonError("");
-                            if (jsonApplied) setJsonApplied(false);
-                        }}
-                        spellCheck={false}
-                        aria-invalid={Boolean(jsonError)}
-                        aria-describedby={jsonError ? "record-json-error" : undefined}
-                    />
-
-                    {jsonError && (
-                        <div id="record-json-error" className="json-editor-error" role="alert">
-                            <AlertCircle size={14} />
-                            <span>{jsonError}</span>
-                        </div>
-                    )}
-                </section>
             ) : (
-                /* View Mode 3: Formatted Academic Sheet */
-                <section className="document-sheet-container">
-                    <div className="sheet-info-note">
-                        <FileCheck size={16} />
-                        <span>
-                            On-screen preview of the academic record layout. Use <strong>Preview PDF</strong> below to inspect the compiled document.
-                        </span>
+                /* Live React Preview powered by backend pdfService.js */
+                <section className="panel backend-pdf-preview-panel" aria-label="Live PDF record preview">
+                    <div className="panel-header">
+                        <div className="panel-header-info">
+                            <h3>
+                                <FileText size={17} className="text-primary" />
+                                <span>Official PDF Preview</span>
+                            </h3>
+                            <p>Rendered live from your edited record using the backend PDF service.</p>
+                        </div>
+                        <div className="form-actions">
+                            <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={loadBackendPdfPreview}
+                                disabled={isGeneratingBrowserPreview}
+                            >
+                                <RefreshCw size={14} className={isGeneratingBrowserPreview ? "animate-spin" : ""} />
+                                <span>Refresh</span>
+                            </button>
+                            <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                disabled={!previewPdfBlobUrl}
+                                onClick={() => {
+                                    if (previewPdfBlobUrl) {
+                                        window.open(previewPdfBlobUrl, "_blank", "noopener,noreferrer");
+                                    }
+                                }}
+                            >
+                                <ExternalLink size={14} />
+                                <span>Open Tab</span>
+                            </button>
+                        </div>
                     </div>
 
-                    <div className="academic-sheet">
-                        <div className="sheet-header">
-                            <h2 className="sheet-college-name">SRI ESHWAR COLLEGE OF ENGINEERING</h2>
-                            <p className="sheet-college-sub">
-                                (An Autonomous Institution, Affiliated to Anna University, Chennai)
-                            </p>
-                            <p className="sheet-dept-name">
-                                DEPARTMENT OF COMPUTER SCIENCE AND ENGINEERING
-                            </p>
-                            <div className="sheet-cert-tag">LABORATORY RECORD NOTEBOOK</div>
-                            <h3 className="sheet-subject-title">
-                                {record.subject?.subjectCode} — {record.subject?.subjectName}
-                            </h3>
-                        </div>
-
-                        <div className="sheet-student-card">
-                            <div className="sheet-student-row">
-                                <span className="sheet-label">Student Name:</span>
-                                <span className="sheet-val">{record.student?.studentName || "—"}</span>
+                    <div className="panel-body">
+                        {isGeneratingBrowserPreview ? (
+                            <div className="backend-pdf-preview-state">
+                                <RefreshCw className="animate-spin text-primary" size={26} />
+                                <p>Rendering official PDF via backend...</p>
                             </div>
-                            <div className="sheet-student-row">
-                                <span className="sheet-label">Register Number:</span>
-                                <span className="sheet-val sheet-reg">{record.student?.registerNumber || "—"}</span>
+                        ) : previewPdfBlobUrl ? (
+                            <div className="backend-pdf-preview-frame-wrap">
+                                <iframe
+                                    src={`${previewPdfBlobUrl}#toolbar=1&navpanes=0&scrollbar=1`}
+                                    className="backend-pdf-preview-iframe"
+                                    title="Official Laboratory Record PDF Preview"
+                                />
                             </div>
-                            <div className="sheet-student-row">
-                                <span className="sheet-label">GitHub Account:</span>
-                                <span className="sheet-val">@{record.student?.githubUsername || "—"}</span>
+                        ) : (
+                            <div className="backend-pdf-preview-state">
+                                <FileText size={28} className="text-muted" />
+                                <p>{previewError || "Click Refresh to render the PDF preview."}</p>
+                                <button
+                                    type="button"
+                                    className="btn btn-primary btn-sm"
+                                    onClick={loadBackendPdfPreview}
+                                >
+                                    <RefreshCw size={14} />
+                                    <span>Render Preview</span>
+                                </button>
                             </div>
-                            <div className="sheet-student-row">
-                                <span className="sheet-label">Date of Record:</span>
-                                <span className="sheet-val">
-                                    {record.declaration?.date || "—"}
-                                </span>
-                            </div>
-                        </div>
-
-                        <div className="sheet-index-section">
-                            <h4 className="sheet-index-title">INDEX OF LABORATORY EXPERIMENTS</h4>
-                            <div className="table-responsive">
-                                <table className="sheet-table">
-                                    <thead>
-                                        <tr>
-                                            <th style={{ width: "52px" }}>Ex. No</th>
-                                            <th style={{ width: "98px" }}>Date</th>
-                                            <th>Name of the Experiment</th>
-                                            <th>GitHub Repository</th>
-                                            <th style={{ width: "64px" }}>Mark</th>
-                                            <th style={{ width: "86px" }}>Signature</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {allExperiments.map((exp, idx) => (
-                                            <tr key={idx}>
-                                                <td style={{ textAlign: "center", fontWeight: "700" }}>
-                                                    {exp.experimentNumber || idx + 1}
-                                                </td>
-                                                <td style={{ fontSize: "0.78rem" }}>{exp.date || "—"}</td>
-                                                <td style={{ fontWeight: "600" }}>{exp.experimentTitle}</td>
-                                                <td style={{ fontSize: "0.75rem", wordBreak: "break-all" }}>
-                                                    {exp.githubUrl || exp.repositoryName || "—"}
-                                                </td>
-                                                <td style={{ textAlign: "center", fontWeight: "700" }}>
-                                                    {exp.mark || "—"}
-                                                </td>
-                                                <td style={{ textAlign: "center" }} />
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-
-                        <div className="sheet-declaration-section">
-                            <h4 className="sheet-decl-title">STUDENT DECLARATION</h4>
-                            <p className="sheet-decl-text">
-                                I hereby declare that the laboratory exercises and GitHub repositories
-                                documented in this record are authentic, tested, and completed by me for
-                                the course {record.subject?.subjectCode} — {record.subject?.subjectName}{" "}
-                                during the academic period.
-                            </p>
-                            <div className="sheet-signature-grid">
-                                <div className="sheet-signature-box">
-                                    <div className="sheet-sig-mark">
-                                        {isConfirmed ? (
-                                            <span className="digitally-approved-tag">
-                                                Confirmed: {record.student?.studentName}
-                                            </span>
-                                        ) : (
-                                            <span className="pending-sig-tag">Approval pending</span>
-                                        )}
-                                    </div>
-                                    <div className="sheet-sig-line" />
-                                    <span className="sheet-sig-caption">Signature of the Student</span>
-                                </div>
-                                <div className="sheet-signature-box right">
-                                    <div className="sheet-sig-mark" />
-                                    <div className="sheet-sig-line" />
-                                    <span className="sheet-sig-caption">Staff In-Charge</span>
-                                </div>
-                            </div>
-                        </div>
+                        )}
                     </div>
                 </section>
             )}

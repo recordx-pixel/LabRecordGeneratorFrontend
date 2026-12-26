@@ -508,6 +508,21 @@ export const generateRecord = async (recordPayload) => {
     };
 };
 
+export const generateQrCodes = async (urls = []) => {
+    const response = await fetch(`${BASE_URL}/records/qr-codes`, {
+        method: "POST",
+        headers: getStudentHeaders(true),
+        body: JSON.stringify({ urls })
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to generate QR codes");
+    }
+
+    return data.qrCodes || {};
+};
+
 export const generateRecordPdf = async (recordData) => {
     const response = await fetch(`${BASE_URL}/records/pdf`, {
         method: "POST",

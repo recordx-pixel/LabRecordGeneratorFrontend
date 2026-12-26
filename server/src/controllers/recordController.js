@@ -1,3 +1,4 @@
+const QRCode = require("qrcode");
 const Student = require("../models/Student");
 const Subject = require("../models/Subject");
 const Experiment = require("../models/Experiment");
@@ -325,7 +326,47 @@ const generatePdf = async (req, res) => {
     }
 };
 
+const generateQrCodes = async (req, res) => {
+    try {
+        const rawUrls = Array.isArray(req.body?.urls) ? req.body.urls : [];
+        const uniqueUrls = [
+            ...new Set(
+                rawUrls
+                    .map((u) => String(u || "").trim())
+                    .filter((u) => /^https?:\/\//i.test(u))
+            )
+        ].slice(0, 100);
+
+        const qrCodes = {};
+        await Promise.all(
+            uniqueUrls.map(async (url) => {
+                try {
+                    qrCodes[url] = await QRCode.toDataURL(url, {
+                        width: 150,
+                        margin: 0,
+                        errorCorrectionLevel: "M"
+                    });
+                } catch (err) {
+                    console.error("QR dataURL error:", err.message);
+                }
+            })
+        );
+
+        return res.json({
+            success: true,
+            qrCodes
+        });
+    } catch (error) {
+        console.error("QR codes generation failed:", error.message);
+        return res.status(500).json({
+            success: false,
+            message: "Unable to generate QR codes"
+        });
+    }
+};
+
 module.exports = {
     generateRecord,
-    generatePdf
+    generatePdf,
+    generateQrCodes
 };
