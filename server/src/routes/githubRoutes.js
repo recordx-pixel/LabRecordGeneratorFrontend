@@ -6,6 +6,7 @@ const {
     getGitHubStatus,
     getGitHubRepositories,
     getGitHubRepositoryFiles,
+    forkGitHubRepositories,
     setPrimaryGitHubAccount,
     removeGitHubAccount,
     disconnectGitHub
@@ -25,6 +26,7 @@ router.get("/callback", githubCallback);
 router.get("/status", requireStudent, getGitHubStatus);
 router.get("/repos", requireStudent, getGitHubRepositories);
 router.get("/repos/:owner/:repo/files", requireStudent, getGitHubRepositoryFiles);
+router.post("/fork", requireStudent, forkGitHubRepositories);
 router.post("/accounts/:githubId/primary", requireStudent, setPrimaryGitHubAccount);
 router.delete("/accounts/:githubId", requireStudent, removeGitHubAccount);
 router.post("/disconnect", requireStudent, disconnectGitHub);

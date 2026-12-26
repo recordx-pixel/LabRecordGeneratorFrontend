@@ -454,6 +454,23 @@ export const getGitHubRepositoryFiles = async (
     return data;
 };
 
+export const forkGitHubRepositories = async ({ items = [], accountGithubId = "" } = {}) => {
+    const response = await fetch(`${BASE_URL}/github/fork`, {
+        method: "POST",
+        headers: getStudentHeaders(true),
+        body: JSON.stringify({ items, accountGithubId })
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        const err = new Error(data.message || "Failed to fork repositories");
+        err.code = data.code;
+        throw err;
+    }
+
+    return data;
+};
+
 export const setPrimaryGitHubAccount = async (githubId) => {
     const response = await fetch(
         `${BASE_URL}/github/accounts/${encodeURIComponent(githubId)}/primary`,

@@ -405,11 +405,96 @@ const getRawMarkdownFile = async (
     }
 };
 
+const forkRepository = async (owner, repoName, { accessToken } = {}) => {
+    const cleanOwner = String(owner || "").trim();
+    const cleanRepo = String(repoName || "").trim();
+
+    if (!cleanOwner || !cleanRepo) {
+        const err = new Error("Source repository owner and name are required");
+        err.statusCode = 400;
+        throw err;
+    }
+
+    if (!accessToken) {
+        const err = new Error("Connect your GitHub account to fork repositories");
+        err.code = "GITHUB_NOT_CONNECTED";
+        err.statusCode = 401;
+        throw err;
+    }
+
+    try {
+        const response = await axios.post(
+            `https://api.github.com/repos/${encodeURIComponent(cleanOwner)}/${encodeURIComponent(cleanRepo)}/forks`,
+            {},
+            {
+                headers: {
+                    Accept: "application/vnd.github+json",
+                    Authorization: `Bearer ${accessToken}`,
+                    "X-GitHub-Api-Version": "2022-11-28",
+                    "User-Agent": "RecordX-App"
+                },
+                timeout: 12000
+            }
+        );
+
+        const data = response.data || {};
+        return {
+            name: data.name || cleanRepo,
+            fullName: data.full_name || `${cleanOwner}/${cleanRepo}`,
+            htmlUrl: data.html_url || "",
+            defaultBranch: data.default_branch || "main"
+        };
+    } catch (error) {
+        const status = error.response?.status;
+        const message = error.response?.data?.message || error.message;
+
+        if (status === 401) {
+            const err = new Error(
+                "Your GitHub connection has expired. Please reconnect GitHub."
+            );
+            err.code = "GITHUB_TOKEN_INVALID";
+            err.statusCode = 401;
+            throw err;
+        }
+
+        if (status === 403 || status === 404) {
+            const isPermission =
+                status === 403 && /scope|permission|resource not accessible|forbidden/i.test(message);
+            if (isPermission) {
+                const err = new Error(
+                    "Your GitHub connection needs permission to fork public repos. Please reconnect GitHub."
+                );
+                err.code = "GITHUB_SCOPE_REQUIRED";
+                err.statusCode = 403;
+                throw err;
+            }
+            const err = new Error(
+                status === 404
+                    ? `Source repository ${cleanOwner}/${cleanRepo} not found or is private. If recently connected, reconnect GitHub to grant public_repo fork permission.`
+                    : `Unable to fork ${cleanOwner}/${cleanRepo}: ${message}`
+            );
+            err.statusCode = status;
+            throw err;
+        }
+
+        if (status === 429) {
+            const err = new Error("GitHub API rate limit reached. Please try again later.");
+            err.statusCode = 429;
+            throw err;
+        }
+
+        const err = new Error(`Failed to fork ${cleanOwner}/${cleanRepo}: ${message}`);
+        err.statusCode = 500;
+        throw err;
+    }
+};
+
 module.exports = {
     getUserRepositories,
     getRepositoryReadme,
     getRawMarkdownFile,
     getRepositoryMarkdownFiles,
+    forkRepository,
     clearUserRepositoryCache,
     encryptToken,
     decryptToken

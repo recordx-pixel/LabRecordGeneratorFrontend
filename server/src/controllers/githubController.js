@@ -5,6 +5,7 @@ const Student = require("../models/Student");
 const {
     getUserRepositories,
     getRepositoryMarkdownFiles,
+    forkRepository,
     clearUserRepositoryCache,
     encryptToken,
     decryptToken
@@ -266,8 +267,8 @@ const connectGitHub = async (req, res) => {
         const authorizeUrl = new URL("https://github.com/login/oauth/authorize");
         authorizeUrl.searchParams.set("client_id", process.env.GITHUB_CLIENT_ID);
         authorizeUrl.searchParams.set("redirect_uri", process.env.GITHUB_CALLBACK_URL);
-        // Request read-only profile access only; never request private repo scope.
-        authorizeUrl.searchParams.set("scope", "read:user");
+        // Request public profile and public_repo scope (for forking public experiment repos only; never private repos).
+        authorizeUrl.searchParams.set("scope", "read:user public_repo");
         authorizeUrl.searchParams.set("state", state);
 
         return res.status(200).json({
@@ -813,12 +814,181 @@ const getGitHubRepositoryFiles = async (req, res) => {
     }
 };
 
+const parseSourceRepoFromGithubUrl = (rawUrl) => {
+    try {
+        const parsed = new URL(String(rawUrl || "").trim());
+        if (parsed.hostname !== "github.com" && parsed.hostname !== "www.github.com") {
+            return null;
+        }
+        const parts = parsed.pathname.split("/").filter(Boolean);
+        if (parts.length < 2) return null;
+        const owner = parts[0];
+        const repo = parts[1].replace(/\.git$/i, "");
+        const isFile =
+            parts.length >= 4 &&
+            (parts[2] === "blob" || parts[2] === "tree") &&
+            Boolean(parts[3]);
+        const branch = isFile ? parts[3] : "main";
+        const filePath = isFile
+            ? parts
+                  .slice(4)
+                  .map((seg) => {
+                      try {
+                          return decodeURIComponent(seg);
+                      } catch {
+                          return seg;
+                      }
+                  })
+                  .join("/")
+            : "";
+        return { owner, repo, isFile, branch, filePath };
+    } catch {
+        return null;
+    }
+};
+
+const forkGitHubRepositories = async (req, res) => {
+    try {
+        const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+        const accountGithubId = req.body?.accountGithubId
+            ? String(req.body.accountGithubId).trim()
+            : "";
+
+        if (rawItems.length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "At least one experiment is required to fork"
+            });
+        }
+
+        const studentDoc = await Student.findById(req.student.studentId).select(
+            "+githubAccessToken +githubAccounts.accessToken"
+        );
+        if (!studentDoc) {
+            return res.status(404).json({
+                success: false,
+                message: "Student account not found"
+            });
+        }
+
+        const accounts = getNormalizedAccounts(studentDoc);
+        if (accounts.length === 0) {
+            return res.status(400).json({
+                success: false,
+                code: "GITHUB_NOT_CONNECTED",
+                message: "Please connect your GitHub account before forking repositories."
+            });
+        }
+
+        const targetAccount =
+            (accountGithubId && accounts.find((acc) => acc.githubId === accountGithubId)) ||
+            accounts.find((acc) => acc.isPrimary) ||
+            accounts[0];
+
+        const accessToken = decryptToken(targetAccount.accessToken);
+        if (!accessToken) {
+            return res.status(401).json({
+                success: false,
+                code: "GITHUB_TOKEN_INVALID",
+                message: "Your GitHub connection has expired. Please reconnect GitHub."
+            });
+        }
+
+        // Deduplicate forks by source owner/repo so multi-.md repos are only forked once.
+        const forkedRepoCache = new Map();
+        const results = [];
+
+        for (const item of rawItems.slice(0, 40)) {
+            const parsed = parseSourceRepoFromGithubUrl(item?.templateGithubUrl);
+            if (!parsed) {
+                results.push({
+                    experimentNumber: item?.experimentNumber,
+                    status: "error",
+                    error: "Missing or invalid source GitHub URL"
+                });
+                continue;
+            }
+
+            const cacheKey = `${parsed.owner.toLowerCase()}/${parsed.repo.toLowerCase()}`;
+            let forkedRepo = forkedRepoCache.get(cacheKey);
+            let forkError = null;
+
+            if (forkedRepo === undefined) {
+                try {
+                    forkedRepo = await forkRepository(parsed.owner, parsed.repo, {
+                        accessToken
+                    });
+                    forkedRepoCache.set(cacheKey, forkedRepo);
+                } catch (err) {
+                    forkError = err;
+                    forkedRepoCache.set(cacheKey, null);
+                }
+            }
+
+            if (forkError || !forkedRepo) {
+                results.push({
+                    experimentNumber: item?.experimentNumber,
+                    sourceRepo: `${parsed.owner}/${parsed.repo}`,
+                    status: "error",
+                    code: forkError?.code || "FORK_FAILED",
+                    error: forkError?.message || `Unable to fork ${parsed.owner}/${parsed.repo}`
+                });
+                continue;
+            }
+
+            const useFile = typeof item?.isFile === "boolean" ? item.isFile : parsed.isFile;
+            const filePath = String(item?.filePath || parsed.filePath || "").trim();
+            let finalUrl = forkedRepo.htmlUrl;
+
+            if (useFile && filePath && forkedRepo.htmlUrl) {
+                const encodedPath = filePath
+                    .split("/")
+                    .filter(Boolean)
+                    .map((seg) => encodeURIComponent(seg))
+                    .join("/");
+                const branch = forkedRepo.defaultBranch || parsed.branch || "main";
+                finalUrl = `${forkedRepo.htmlUrl}/blob/${encodeURIComponent(branch)}/${encodedPath}`;
+            }
+
+            results.push({
+                experimentNumber: item?.experimentNumber,
+                sourceRepo: `${parsed.owner}/${parsed.repo}`,
+                forkedRepoName: forkedRepo.name,
+                forkedUrl: finalUrl,
+                isFile: useFile,
+                filePath: useFile ? filePath : "",
+                status: "forked"
+            });
+        }
+
+        const forkedCount = results.filter((r) => r.status === "forked").length;
+        if (forkedCount > 0) {
+            clearUserRepositoryCache(targetAccount.username);
+        }
+
+        return res.status(200).json({
+            success: true,
+            accountUsername: targetAccount.username,
+            forkedCount,
+            failedCount: results.length - forkedCount,
+            results
+        });
+    } catch (error) {
+        console.error("GitHub fork error:", error.message);
+        return res.status(500).json({
+            success: false,
+            message: error.message || "Unable to fork repositories"
+        });
+    }
+};
+
 module.exports = {
     connectGitHub,
     githubCallback,
     getGitHubStatus,
     getGitHubRepositories,
     getGitHubRepositoryFiles,
+    forkGitHubRepositories,
     setPrimaryGitHubAccount,
     removeGitHubAccount,
     disconnectGitHub,

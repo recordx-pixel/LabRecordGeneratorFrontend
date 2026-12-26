@@ -109,14 +109,30 @@ const hasStoredReadme = (experiment) =>
 const getRepoKey = (repo) =>
     String(repo.htmlUrl || `${repo.ownerUsername || ""}/${repo.name || ""}`).toLowerCase();
 
+const getAllExpectedRepoNames = (experiment) => {
+    const names = [];
+    const seen = new Set();
+    const rawList = [
+        experiment?.repositoryName,
+        ...(Array.isArray(experiment?.exactRepoNames) ? experiment.exactRepoNames : [])
+    ];
+    for (const raw of rawList) {
+        const cleaned = String(raw || "").trim().replace(/\.git$/i, "");
+        const lower = cleaned.toLowerCase();
+        if (!cleaned || seen.has(lower)) continue;
+        seen.add(lower);
+        names.push(cleaned);
+    }
+    return names;
+};
+
 /**
- * Score how well a student repository name matches an experiment's expected repo name
- * using ONLY exact normalized slug match or multiple exact whole-word matches.
+ * Score how well a student repository name matches ANY of an experiment's configured
+ * repository names (`repositoryName` + `exactRepoNames`) using exact name, collapsed slug,
+ * or multiple exact whole-word matches.
  */
-const scoreExactRepoWords = (experiment, repo) => {
-    const expectedName = String(experiment.repositoryName || "").trim();
-    const repoName = String(repo.name || "").trim();
-    if (!expectedName || !repoName) return { score: 0, matchedBy: null };
+const scoreSingleExpectedRepoName = (experiment, expectedName, repoName) => {
+    if (!expectedName || !repoName) return { score: 0, matchedBy: null, confidence: 0 };
 
     // 1. Exact case-insensitive repository name
     if (repoName.toLowerCase() === expectedName.toLowerCase()) {
@@ -146,7 +162,6 @@ const scoreExactRepoWords = (experiment, repo) => {
     const minRequiredHits = expectedWords.length === 1 ? 1 : 2;
 
     if (exactHits >= minRequiredHits && coverage >= 0.6) {
-        // Also bonus if experiment number appears as an exact token in repo name
         const expNum = Number(experiment.experimentNumber);
         const repoAllWords = new Set(splitExactWords(repoName));
         const hasExactNum = Number.isInteger(expNum) && expNum > 0 && repoAllWords.has(String(expNum));
@@ -159,6 +174,24 @@ const scoreExactRepoWords = (experiment, repo) => {
     }
 
     return { score: 0, matchedBy: null, confidence: 0 };
+};
+
+const scoreExactRepoWords = (experiment, repo) => {
+    const repoName = String(repo.name || "").trim();
+    const candidates = getAllExpectedRepoNames(experiment);
+    if (!repoName || candidates.length === 0) {
+        return { score: 0, matchedBy: null, confidence: 0 };
+    }
+
+    let best = { score: 0, matchedBy: null, confidence: 0 };
+    for (const expectedName of candidates) {
+        const current = scoreSingleExpectedRepoName(experiment, expectedName, repoName);
+        if (current.score > best.score) {
+            best = current;
+            if (best.score >= 1000) break;
+        }
+    }
+    return best;
 };
 
 const mapWithConcurrency = async (items, concurrency, worker) => {
@@ -224,9 +257,11 @@ const runRepoNameStages = (experiments, repositories) => {
             experimentNumber: experiment.experimentNumber,
             experimentTitle: experiment.experimentTitle,
             repositoryName: experiment.repositoryName,
+            exactRepoNames: Array.isArray(experiment.exactRepoNames) ? experiment.exactRepoNames : [],
             isRepo: target.isRepo,
             isFile: target.isFile,
             filePath: target.filePath,
+            templateGithubUrl: experiment.githubUrl || "",
             hasReadme: hasStoredReadme(experiment),
             readmeFileName: experiment.readmeFileName || "",
             githubUrl: match ? match.repo.htmlUrl : null,
@@ -363,7 +398,9 @@ const matchExperimentsWithRepositoriesWithReadme = async (
     const hintWords = new Set();
     for (const expIdx of unmatchedWithReadme) {
         const exp = experiments[expIdx];
-        for (const w of getDistinctiveWords(exp.repositoryName)) hintWords.add(w);
+        for (const name of getAllExpectedRepoNames(exp)) {
+            for (const w of getDistinctiveWords(name)) hintWords.add(w);
+        }
         for (const w of getDistinctiveWords(exp.experimentTitle)) hintWords.add(w);
         for (const w of (Array.isArray(exp.readmeTokens) ? exp.readmeTokens.slice(0, 15) : [])) {
             hintWords.add(String(w).toLowerCase());

@@ -5478,3 +5478,92 @@ textarea:focus-visible,
     flex-wrap: wrap;
     gap: 0.45rem;
 }
+
+.repo-alias-input-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.repo-alias-input-row .form-control {
+    flex: 1;
+}
+
+.repo-alias-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-top: 0.45rem;
+}
+
+.repo-alias-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.2rem 0.45rem 0.2rem 0.55rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--primary-border);
+    background: var(--primary-subtle);
+    color: var(--primary-text);
+    font-size: 0.76rem;
+}
+
+.repo-alias-chip code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.74rem;
+}
+
+.repo-alias-remove {
+    border: none;
+    background: transparent;
+    color: inherit;
+    padding: 2px;
+    border-radius: var(--radius-full);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0.75;
+}
+
+.repo-alias-remove:hover {
+    opacity: 1;
+    background: rgba(0, 0, 0, 0.08);
+}
+
+.repo-alias-meta {
+    margin-top: 0.2rem;
+    font-size: 0.7rem;
+    color: var(--text-muted);
+}
+
+.fork-toolbar-actions {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.fork-notice-banner {
+    margin: 0.75rem 1.25rem 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.fork-notice-banner span {
+    flex: 1;
+}
+
+.fork-notice-success {
+    background: var(--success-bg);
+    border-color: var(--success-border);
+    color: var(--success-text);
+}
+
+.repo-row-helper-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}

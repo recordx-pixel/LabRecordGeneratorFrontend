@@ -15,7 +15,8 @@ import {
     Search,
     X,
     BookOpen,
-    FolderGit2
+    FolderGit2,
+    GitFork
 } from "lucide-react";
 import DatePicker from "./DatePicker";
 import PdfPreviewModal from "./PdfPreviewModal";
@@ -42,6 +43,8 @@ export default function RecordPreview({
     const [previewPdfBlobUrl, setPreviewPdfBlobUrl] = useState(null);
     const [isGeneratingBrowserPreview, setIsGeneratingBrowserPreview] = useState(false);
     const [previewError, setPreviewError] = useState("");
+    const [forkState, setForkState] = useState(""); // "" | "all" | "mismatched" | `row:${idx}`
+    const [forkNotice, setForkNotice] = useState({ type: "", text: "" });
     const blobUrlRef = useRef(null);
 
     useEffect(() => {
@@ -198,6 +201,98 @@ export default function RecordPreview({
                 date: val
             }
         }));
+    };
+
+    const handleForkExperiments = async (mode, singleIndex = null) => {
+        const sourceList = Array.isArray(record.experiments) ? record.experiments : [];
+        let targetIndices = [];
+
+        if (mode === "single" && singleIndex !== null) {
+            targetIndices = [singleIndex];
+        } else if (mode === "mismatched") {
+            targetIndices = sourceList
+                .map((exp, idx) => (!exp.matched ? idx : -1))
+                .filter((idx) => idx >= 0);
+        } else {
+            targetIndices = sourceList.map((_exp, idx) => idx);
+        }
+
+        const items = targetIndices
+            .map((idx) => ({ idx, exp: sourceList[idx] }))
+            .filter(({ exp }) => Boolean(exp?.templateGithubUrl || exp?.githubUrl))
+            .map(({ idx, exp }) => ({
+                idx,
+                experimentNumber: exp.experimentNumber,
+                templateGithubUrl: exp.templateGithubUrl || exp.githubUrl,
+                isFile: Boolean(exp.isFile),
+                filePath: exp.filePath || ""
+            }));
+
+        if (items.length === 0) {
+            setForkNotice({
+                type: "error",
+                text: "No source GitHub URLs are available to fork for the selected experiments."
+            });
+            return;
+        }
+
+        setForkNotice({ type: "", text: "" });
+        setForkState(mode === "single" ? `row:${singleIndex}` : mode);
+
+        try {
+            const response = await api.forkGitHubRepositories({
+                items: items.map(({ experimentNumber, templateGithubUrl, isFile, filePath }) => ({
+                    experimentNumber,
+                    templateGithubUrl,
+                    isFile,
+                    filePath
+                }))
+            });
+
+            const results = Array.isArray(response.results) ? response.results : [];
+            setRecord((prev) => {
+                const updated = [...prev.experiments];
+                items.forEach(({ idx }, resultPos) => {
+                    const r = results[resultPos];
+                    if (r && r.status === "forked" && r.forkedUrl) {
+                        updated[idx] = {
+                            ...updated[idx],
+                            githubUrl: r.forkedUrl,
+                            repositoryName: r.forkedRepoName || updated[idx].repositoryName,
+                            matched: true,
+                            matchedBy: "forked",
+                            matchScore: 100
+                        };
+                    }
+                });
+                return { ...prev, experiments: updated };
+            });
+
+            const firstError = results.find((r) => r.status === "error")?.error;
+            if (response.forkedCount > 0 && response.failedCount === 0) {
+                setForkNotice({
+                    type: "success",
+                    text: `Forked ${response.forkedCount} ${response.forkedCount === 1 ? "experiment" : "experiments"} to @${response.accountUsername} and linked URLs automatically.`
+                });
+            } else if (response.forkedCount > 0) {
+                setForkNotice({
+                    type: "warning",
+                    text: `Forked ${response.forkedCount} to @${response.accountUsername}; ${response.failedCount} failed${firstError ? ` (${firstError})` : ""}.`
+                });
+            } else {
+                setForkNotice({
+                    type: "error",
+                    text: firstError || "Unable to fork selected repositories."
+                });
+            }
+        } catch (err) {
+            setForkNotice({
+                type: "error",
+                text: err.message || "Unable to fork repositories."
+            });
+        } finally {
+            setForkState("");
+        }
     };
 
     const handleOpenBrowserPreview = async () => {
@@ -480,7 +575,64 @@ export default function RecordPreview({
                                 Unmatched ({unmatchedCount})
                             </button>
                         </div>
+
+                        {allExperiments.some((e) => Boolean(e.templateGithubUrl)) && (
+                            <div className="fork-toolbar-actions">
+                                {unmatchedCount > 0 && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-outline btn-xs"
+                                        disabled={Boolean(forkState)}
+                                        onClick={() => handleForkExperiments("mismatched")}
+                                        title="Fork all unmatched/mismatched experiments to your connected GitHub account"
+                                    >
+                                        {forkState === "mismatched" ? (
+                                            <RefreshCw size={12} className="animate-spin" />
+                                        ) : (
+                                            <GitFork size={12} />
+                                        )}
+                                        <span>Fork Mismatched ({unmatchedCount})</span>
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary btn-xs"
+                                    disabled={Boolean(forkState)}
+                                    onClick={() => handleForkExperiments("all")}
+                                    title="Fork all experiment repositories to your connected GitHub account"
+                                >
+                                    {forkState === "all" ? (
+                                        <RefreshCw size={12} className="animate-spin" />
+                                    ) : (
+                                        <GitFork size={12} />
+                                    )}
+                                    <span>Fork All</span>
+                                </button>
+                            </div>
+                        )}
                     </div>
+
+                    {forkNotice.text && (
+                        <div
+                            className={`form-error-banner fork-notice-banner ${forkNotice.type === "success" ? "fork-notice-success" : ""}`}
+                            role="status"
+                        >
+                            {forkNotice.type === "success" ? (
+                                <CheckCircle2 size={15} />
+                            ) : (
+                                <AlertCircle size={15} />
+                            )}
+                            <span>{forkNotice.text}</span>
+                            <button
+                                type="button"
+                                className="search-clear-btn"
+                                onClick={() => setForkNotice({ type: "", text: "" })}
+                                aria-label="Dismiss fork notice"
+                            >
+                                <X size={13} />
+                            </button>
+                        </div>
+                    )}
 
                     <div className="panel-body-flush">
                         {allExperiments.length === 0 ? (
@@ -584,6 +736,24 @@ export default function RecordPreview({
                                                                 aria-label={`GitHub URL for experiment ${originalIndex + 1}`}
                                                             />
                                                             <div className="url-input-actions">
+                                                                {exp.matched && exp.templateGithubUrl && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn-icon primary"
+                                                                        disabled={Boolean(forkState)}
+                                                                        onClick={() =>
+                                                                            handleForkExperiments("single", originalIndex)
+                                                                        }
+                                                                        title="Fork original template repo to your GitHub"
+                                                                        aria-label={`Fork experiment ${originalIndex + 1} repository`}
+                                                                    >
+                                                                        {forkState === `row:${originalIndex}` ? (
+                                                                            <RefreshCw size={13} className="animate-spin" />
+                                                                        ) : (
+                                                                            <GitFork size={13} />
+                                                                        )}
+                                                                    </button>
+                                                                )}
                                                                 {availableRepositories.length > 0 && exp.matched && (
                                                                     <button
                                                                         type="button"
@@ -610,26 +780,47 @@ export default function RecordPreview({
                                                             </div>
                                                         </div>
                                                         {!exp.matched && (
-                                                            <button
-                                                                type="button"
-                                                                className="btn btn-outline btn-xs btn-select-repo"
-                                                                onClick={() => {
-                                                                    if (
-                                                                        availableRepositories.length === 0 &&
-                                                                        onRefreshRepositories
-                                                                    ) {
-                                                                        onRefreshRepositories();
-                                                                    }
-                                                                    setPickingExpIndex(originalIndex);
-                                                                }}
-                                                            >
-                                                                <FolderGit2 size={12} />
-                                                                <span>
-                                                                    {availableRepositories.length > 0
-                                                                        ? `Select from your repos (${availableRepositories.length})`
-                                                                        : "Browse your repos"}
-                                                                </span>
-                                                            </button>
+                                                            <div className="repo-row-helper-actions">
+                                                                <button
+                                                                    type="button"
+                                                                    className="btn btn-outline btn-xs btn-select-repo"
+                                                                    onClick={() => {
+                                                                        if (
+                                                                            availableRepositories.length === 0 &&
+                                                                            onRefreshRepositories
+                                                                        ) {
+                                                                            onRefreshRepositories();
+                                                                        }
+                                                                        setPickingExpIndex(originalIndex);
+                                                                    }}
+                                                                >
+                                                                    <FolderGit2 size={12} />
+                                                                    <span>
+                                                                        {availableRepositories.length > 0
+                                                                            ? `Select repo (${availableRepositories.length})`
+                                                                            : "Browse repos"}
+                                                                    </span>
+                                                                </button>
+
+                                                                {exp.templateGithubUrl && (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="btn btn-secondary btn-xs btn-select-repo"
+                                                                        disabled={Boolean(forkState)}
+                                                                        onClick={() =>
+                                                                            handleForkExperiments("single", originalIndex)
+                                                                        }
+                                                                        title={`Fork ${exp.templateGithubUrl} to your GitHub`}
+                                                                    >
+                                                                        {forkState === `row:${originalIndex}` ? (
+                                                                            <RefreshCw size={12} className="animate-spin" />
+                                                                        ) : (
+                                                                            <GitFork size={12} />
+                                                                        )}
+                                                                        <span>Fork</span>
+                                                                    </button>
+                                                                )}
+                                                            </div>
                                                         )}
                                                     </div>
                                                 </td>

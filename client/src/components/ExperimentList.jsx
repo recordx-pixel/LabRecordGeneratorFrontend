@@ -77,6 +77,7 @@ export default function ExperimentList({
             (exp.experimentTitle || "").toLowerCase().includes(q) ||
             (exp.repositoryName || "").toLowerCase().includes(q) ||
             (exp.githubUrl || "").toLowerCase().includes(q) ||
+            (exp.exactRepoNames || []).some((n) => n.toLowerCase().includes(q)) ||
             (exp.readmeFileName || "").toLowerCase().includes(q) ||
             String(exp.experimentNumber || "").includes(q)
         );
@@ -245,6 +246,14 @@ export default function ExperimentList({
                                                             </span>
                                                             <ExternalLink size={12} />
                                                         </a>
+                                                        {Array.isArray(exp.exactRepoNames) && exp.exactRepoNames.length > 0 && (
+                                                            <div
+                                                                className="repo-alias-meta"
+                                                                title={exp.exactRepoNames.join(", ")}
+                                                            >
+                                                                +{exp.exactRepoNames.length} exact {exp.exactRepoNames.length === 1 ? "name" : "names"}
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 ) : (
                                                     <span className="text-muted">—</span>

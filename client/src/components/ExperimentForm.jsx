@@ -8,6 +8,22 @@ function detectFileUrl(url) {
     );
 }
 
+function parseRepoNameList(raw) {
+    const items = Array.isArray(raw) ? raw : String(raw || "").split(/[,\n]+/);
+    const seen = new Set();
+    const result = [];
+    for (const item of items) {
+        const cleaned = String(item || "").trim().replace(/\.git$/i, "").slice(0, 120);
+        const lower = cleaned.toLowerCase();
+        if (cleaned && !seen.has(lower)) {
+            seen.add(lower);
+            result.push(cleaned);
+            if (result.length >= 20) break;
+        }
+    }
+    return result;
+}
+
 const MAX_README_FILE_BYTES = 512 * 1024; // 512 KB
 
 export default function ExperimentForm({
@@ -21,6 +37,8 @@ export default function ExperimentForm({
     const [experimentTitle, setExperimentTitle] = useState("");
     const [githubUrl, setGithubUrl] = useState("");
     const [targetType, setTargetType] = useState("repo"); // "repo" | "file"
+    const [exactRepoNames, setExactRepoNames] = useState([]);
+    const [repoNameInput, setRepoNameInput] = useState("");
     const [readmeContent, setReadmeContent] = useState("");
     const [readmeFileName, setReadmeFileName] = useState("");
     const [readmeHeadingCount, setReadmeHeadingCount] = useState(0);
@@ -41,6 +59,7 @@ export default function ExperimentForm({
                     ? editingExperiment.isFile
                     : detectFileUrl(editingExperiment.githubUrl);
             setTargetType(inferredFile ? "file" : "repo");
+            setExactRepoNames(parseRepoNameList(editingExperiment.exactRepoNames || []));
             setReadmeContent(editingExperiment.readmeContent || "");
             setReadmeFileName(editingExperiment.readmeFileName || "");
             setReadmeHeadingCount(
@@ -53,10 +72,12 @@ export default function ExperimentForm({
             setExperimentTitle("");
             setGithubUrl("");
             setTargetType("repo");
+            setExactRepoNames([]);
             setReadmeContent("");
             setReadmeFileName("");
             setReadmeHeadingCount(0);
         }
+        setRepoNameInput("");
         setReadmeStatus(editingExperiment?.readmeContent ? "manual" : "");
         setReadmeWarning("");
         setError("");
@@ -85,6 +106,23 @@ export default function ExperimentForm({
             setError("Unable to read the selected README file.");
         } finally {
             e.target.value = "";
+        }
+    };
+
+    const addExactRepoNames = (raw = repoNameInput) => {
+        const merged = parseRepoNameList([...exactRepoNames, ...parseRepoNameList(raw)]);
+        setExactRepoNames(merged);
+        setRepoNameInput("");
+    };
+
+    const handleRepoNameKeyDown = (e) => {
+        if (e.key === "Enter" || e.key === ",") {
+            e.preventDefault();
+            if (repoNameInput.trim()) {
+                addExactRepoNames();
+            }
+        } else if (e.key === "Backspace" && !repoNameInput && exactRepoNames.length > 0) {
+            setExactRepoNames((prev) => prev.slice(0, -1));
         }
     };
 
@@ -168,6 +206,10 @@ export default function ExperimentForm({
             return;
         }
 
+        const finalExactRepoNames = repoNameInput.trim()
+            ? parseRepoNameList([...exactRepoNames, ...parseRepoNameList(repoNameInput)])
+            : exactRepoNames;
+
         try {
             await onSubmit({
                 experimentNumber: num,
@@ -175,6 +217,7 @@ export default function ExperimentForm({
                 githubUrl: url,
                 isRepo: targetType === "repo",
                 isFile: targetType === "file",
+                exactRepoNames: finalExactRepoNames,
                 readmeContent,
                 readmeFileName: readmeContent ? readmeFileName || "README.md" : ""
             });
@@ -184,6 +227,8 @@ export default function ExperimentForm({
                 setExperimentTitle("");
                 setGithubUrl("");
                 setTargetType("repo");
+                setExactRepoNames([]);
+                setRepoNameInput("");
                 handleClearReadme();
             }
         } catch (err) {
@@ -310,6 +355,55 @@ export default function ExperimentForm({
                             {targetType === "file"
                                 ? "Matches this experiment to the corresponding .md file inside the student's repository."
                                 : "Matches this experiment to a dedicated student repository by name or uploaded README analysis."}
+                        </span>
+                    </div>
+
+                    <div className="form-group span-full">
+                        <label htmlFor="expExactRepoNames">
+                            <FolderGit2 size={13} className="input-icon" /> Additional Exact Repo Names (optional)
+                        </label>
+                        <div className="repo-alias-input-row">
+                            <input
+                                id="expExactRepoNames"
+                                type="text"
+                                className="form-control"
+                                value={repoNameInput}
+                                onChange={(e) => setRepoNameInput(e.target.value)}
+                                onKeyDown={handleRepoNameKeyDown}
+                                placeholder="e.g. 19CS404-DBMS-Exp5, dbms-subqueries (press Enter to add)"
+                            />
+                            <button
+                                type="button"
+                                className="btn btn-secondary btn-md"
+                                onClick={() => addExactRepoNames()}
+                                disabled={!repoNameInput.trim() || exactRepoNames.length >= 20}
+                            >
+                                <Plus size={14} />
+                                <span>Add</span>
+                            </button>
+                        </div>
+                        {exactRepoNames.length > 0 && (
+                            <div className="repo-alias-chips" aria-label="Additional exact repository names">
+                                {exactRepoNames.map((name, idx) => (
+                                    <span key={name} className="repo-alias-chip">
+                                        <code>{name}</code>
+                                        <button
+                                            type="button"
+                                            className="repo-alias-remove"
+                                            onClick={() =>
+                                                setExactRepoNames((prev) => prev.filter((_, i) => i !== idx))
+                                            }
+                                            aria-label={`Remove ${name}`}
+                                            title={`Remove ${name}`}
+                                        >
+                                            <X size={11} />
+                                        </button>
+                                    </span>
+                                ))}
+                            </div>
+                        )}
+                        <span className="input-hint">
+                            Students matching any of these exact repository names will be auto-matched before README analysis.
                         </span>
                     </div>
 

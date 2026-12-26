@@ -5,6 +5,32 @@ const {
     getRawMarkdownFile
 } = require("../services/githubService");
 
+const normalizeExactRepoNames = (raw, primaryRepoName = "") => {
+    const items = Array.isArray(raw)
+        ? raw
+        : typeof raw === "string"
+          ? raw.split(/[,\n]+/)
+          : [];
+
+    const primaryLower = String(primaryRepoName || "").trim().toLowerCase();
+    const seen = new Set(primaryLower ? [primaryLower] : []);
+    const result = [];
+
+    for (const item of items) {
+        const cleaned = String(item || "")
+            .trim()
+            .replace(/\.git$/i, "")
+            .slice(0, 120);
+        const lower = cleaned.toLowerCase();
+        if (!cleaned || seen.has(lower)) continue;
+        seen.add(lower);
+        result.push(cleaned);
+        if (result.length >= 20) break;
+    }
+
+    return result;
+};
+
 const parseGithubUrl = (rawUrl, { requestedIsFile, requestedIsRepo } = {}) => {
     const cleanedUrl = String(rawUrl || "").trim();
     let github;
@@ -228,6 +254,7 @@ const createExperiment = async (req, res) => {
             githubUrl,
             isRepo,
             isFile,
+            exactRepoNames,
             readmeContent,
             readmeFileName
         } = req.body;
@@ -272,6 +299,7 @@ const createExperiment = async (req, res) => {
             experimentTitle,
             githubUrl: parsedGithub.githubUrl,
             repositoryName: parsedGithub.repositoryName,
+            exactRepoNames: normalizeExactRepoNames(exactRepoNames, parsedGithub.repositoryName),
             isRepo: parsedGithub.isRepo,
             isFile: parsedGithub.isFile,
             filePath: parsedGithub.filePath,
@@ -310,6 +338,7 @@ const updateExperiment = async (req, res) => {
             githubUrl,
             isRepo,
             isFile,
+            exactRepoNames,
             readmeContent,
             readmeFileName
         } = req.body;
@@ -341,6 +370,12 @@ const updateExperiment = async (req, res) => {
             isFile: parsedGithub.isFile,
             filePath: parsedGithub.filePath
         };
+        if (exactRepoNames !== undefined) {
+            updateFields.exactRepoNames = normalizeExactRepoNames(
+                exactRepoNames,
+                parsedGithub.repositoryName
+            );
+        }
         let readmeSource = "unchanged";
         let needsManualReadme = false;
 

@@ -8,6 +8,22 @@ function detectFileUrl(url) {
     );
 }
 
+function parseRepoNameList(raw) {
+    const items = Array.isArray(raw) ? raw : String(raw || "").split(/[,\n]+/);
+    const seen = new Set();
+    const result = [];
+    for (const item of items) {
+        const cleaned = String(item || "").trim().replace(/\.git$/i, "").slice(0, 120);
+        const lower = cleaned.toLowerCase();
+        if (cleaned && !seen.has(lower)) {
+            seen.add(lower);
+            result.push(cleaned);
+            if (result.length >= 20) break;
+        }
+    }
+    return result;
+}
+
 const MAX_README_FILE_BYTES = 512 * 1024;
 
 export default function ExperimentFormModal({
@@ -22,6 +38,8 @@ export default function ExperimentFormModal({
     const [experimentTitle, setExperimentTitle] = useState("");
     const [githubUrl, setGithubUrl] = useState("");
     const [targetType, setTargetType] = useState("repo"); // "repo" | "file"
+    const [exactRepoNames, setExactRepoNames] = useState([]);
+    const [repoNameInput, setRepoNameInput] = useState("");
     const [readmeContent, setReadmeContent] = useState("");
     const [readmeFileName, setReadmeFileName] = useState("");
     const [readmeWarning, setReadmeWarning] = useState("");
@@ -40,6 +58,7 @@ export default function ExperimentFormModal({
                     ? initialData.isFile
                     : detectFileUrl(initialData.githubUrl);
             setTargetType(inferredFile ? "file" : "repo");
+            setExactRepoNames(parseRepoNameList(initialData.exactRepoNames || []));
             setReadmeContent(initialData.readmeContent || "");
             setReadmeFileName(initialData.readmeFileName || "");
         } else {
@@ -47,9 +66,11 @@ export default function ExperimentFormModal({
             setExperimentTitle("");
             setGithubUrl("");
             setTargetType("repo");
+            setExactRepoNames([]);
             setReadmeContent("");
             setReadmeFileName("");
         }
+        setRepoNameInput("");
         setReadmeWarning("");
         setError("");
     }, [initialData, isOpen]);
@@ -69,7 +90,8 @@ export default function ExperimentFormModal({
             const text = await file.text();
             setReadmeContent(text);
             setReadmeFileName(file.name);
-            setReadmeWarning("");
+            setRepoNameInput("");
+        setReadmeWarning("");
         } catch {
             setError("Unable to read the selected README file.");
         } finally {
@@ -84,6 +106,7 @@ export default function ExperimentFormModal({
             return;
         }
         setError("");
+        setRepoNameInput("");
         setReadmeWarning("");
         setFetchingReadme(true);
         try {
@@ -133,6 +156,10 @@ export default function ExperimentFormModal({
             return;
         }
 
+        const finalExactRepoNames = repoNameInput.trim()
+            ? parseRepoNameList([...exactRepoNames, ...parseRepoNameList(repoNameInput)])
+            : exactRepoNames;
+
         try {
             await onSubmit({
                 experimentNumber: Number(experimentNumber),
@@ -140,6 +167,7 @@ export default function ExperimentFormModal({
                 githubUrl: url,
                 isRepo: targetType === "repo",
                 isFile: targetType === "file",
+                exactRepoNames: finalExactRepoNames,
                 readmeContent,
                 readmeFileName: readmeContent ? readmeFileName || "README.md" : ""
             });
@@ -249,6 +277,63 @@ export default function ExperimentFormModal({
                         </div>
 
                         <div className="form-group">
+                            <label htmlFor="modalExactRepoNames">Additional Exact Repo Names (optional)</label>
+                            <div className="repo-alias-input-row">
+                                <input
+                                    id="modalExactRepoNames"
+                                    type="text"
+                                    className="form-control"
+                                    value={repoNameInput}
+                                    onChange={(e) => setRepoNameInput(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === "Enter" || e.key === ",") {
+                                            e.preventDefault();
+                                            if (repoNameInput.trim()) {
+                                                setExactRepoNames((prev) =>
+                                                    parseRepoNameList([...prev, ...parseRepoNameList(repoNameInput)])
+                                                );
+                                                setRepoNameInput("");
+                                            }
+                                        }
+                                    }}
+                                    placeholder="dbms-exp1, exp-01-er-diagram"
+                                />
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => {
+                                        setExactRepoNames((prev) =>
+                                            parseRepoNameList([...prev, ...parseRepoNameList(repoNameInput)])
+                                        );
+                                        setRepoNameInput("");
+                                    }}
+                                    disabled={!repoNameInput.trim() || exactRepoNames.length >= 20}
+                                >
+                                    <Plus size={14} />
+                                </button>
+                            </div>
+                            {exactRepoNames.length > 0 && (
+                                <div className="repo-alias-chips">
+                                    {exactRepoNames.map((name, idx) => (
+                                        <span key={name} className="repo-alias-chip">
+                                            <code>{name}</code>
+                                            <button
+                                                type="button"
+                                                className="repo-alias-remove"
+                                                onClick={() =>
+                                                    setExactRepoNames((prev) => prev.filter((_, i) => i !== idx))
+                                                }
+                                                aria-label={`Remove ${name}`}
+                                            >
+                                                <X size={11} />
+                                            </button>
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="form-group">
                             <label htmlFor="modalExpReadme">Reference README File (optional)</label>
                             <div className="readme-upload-row">
                                 <input
@@ -288,7 +373,8 @@ export default function ExperimentFormModal({
                                             onClick={() => {
                                                 setReadmeContent("");
                                                 setReadmeFileName("");
-                                                setReadmeWarning("");
+                                                setRepoNameInput("");
+        setReadmeWarning("");
                                                 if (fileInputRef.current) fileInputRef.current.value = "";
                                             }}
                                             aria-label="Remove uploaded README"

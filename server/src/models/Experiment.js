@@ -31,6 +31,11 @@ const experimentSchema = new mongoose.Schema(
             trim: true
         },
 
+        exactRepoNames: {
+            type: [String],
+            default: []
+        },
+
         isRepo: {
             type: Boolean,
             default: true
