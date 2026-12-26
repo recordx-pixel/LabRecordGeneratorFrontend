@@ -138,6 +138,10 @@ export default function RecordPreview({
                 ...updatedExperiments[index],
                 githubUrl: repo.htmlUrl || "",
                 repositoryName: repo.name || updatedExperiments[index].repositoryName,
+                isFile: typeof repo.isFile === "boolean" ? repo.isFile : updatedExperiments[index].isFile,
+                isRepo: typeof repo.isRepo === "boolean" ? repo.isRepo : updatedExperiments[index].isRepo,
+                filePath: repo.filePath ?? updatedExperiments[index].filePath ?? "",
+                matchedFilePath: repo.filePath ?? null,
                 matched: true
             };
             return {

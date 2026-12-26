@@ -416,6 +416,29 @@ export const getGitHubRepositories = async (forceRefresh = false) => {
     return data;
 };
 
+export const getGitHubRepositoryFiles = async (
+    owner,
+    repoName,
+    { branch = "main", forceRefresh = false } = {}
+) => {
+    const params = new URLSearchParams();
+    if (branch) params.set("branch", branch);
+    if (forceRefresh) params.set("forceRefresh", "true");
+    const query = params.toString() ? `?${params.toString()}` : "";
+
+    const response = await fetch(
+        `${BASE_URL}/github/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/files${query}`,
+        { headers: getStudentHeaders() }
+    );
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to fetch repository markdown files");
+    }
+
+    return data;
+};
+
 export const setPrimaryGitHubAccount = async (githubId) => {
     const response = await fetch(
         `${BASE_URL}/github/accounts/${encodeURIComponent(githubId)}/primary`,

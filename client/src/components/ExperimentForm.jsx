@@ -1,5 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { Plus, Check, X, AlertCircle, Tag } from "lucide-react";
+import { Plus, Check, X, AlertCircle, Tag, FolderGit2, FileText } from "lucide-react";
+
+function detectFileUrl(url) {
+    return /^https?:\/\/(www\.)?github\.com\/[^/]+\/[^/]+\/(blob|tree)\/[^/]+/i.test(
+        String(url || "").trim()
+    );
+}
 
 function parseKeywordList(raw) {
     const items = Array.isArray(raw) ? raw : String(raw || "").split(",");
@@ -25,6 +31,7 @@ export default function ExperimentForm({
     const [experimentNumber, setExperimentNumber] = useState("");
     const [experimentTitle, setExperimentTitle] = useState("");
     const [githubUrl, setGithubUrl] = useState("");
+    const [targetType, setTargetType] = useState("repo"); // "repo" | "file"
     const [keywords, setKeywords] = useState([]);
     const [keywordInput, setKeywordInput] = useState("");
     const [editingChipIndex, setEditingChipIndex] = useState(null);
@@ -38,11 +45,17 @@ export default function ExperimentForm({
             setExperimentNumber(editingExperiment.experimentNumber ?? "");
             setExperimentTitle(editingExperiment.experimentTitle ?? "");
             setGithubUrl(editingExperiment.githubUrl ?? "");
+            const inferredFile =
+                typeof editingExperiment.isFile === "boolean"
+                    ? editingExperiment.isFile
+                    : detectFileUrl(editingExperiment.githubUrl);
+            setTargetType(inferredFile ? "file" : "repo");
             setKeywords(parseKeywordList(editingExperiment.keywords || []));
         } else {
             setExperimentNumber("");
             setExperimentTitle("");
             setGithubUrl("");
+            setTargetType("repo");
             setKeywords([]);
         }
         setKeywordInput("");
@@ -106,7 +119,20 @@ export default function ExperimentForm({
             return;
         }
         if (!url || !/^https?:\/\//i.test(url)) {
-            setError("Please enter a valid GitHub repository URL starting with https://.");
+            setError("Please enter a valid GitHub URL starting with https://.");
+            return;
+        }
+        const urlIsFile = detectFileUrl(url);
+        if (targetType === "file" && !urlIsFile) {
+            setError(
+                "File type requires a GitHub /blob/ or /tree/ link (e.g. https://github.com/owner/repo/blob/main/exp-01.md)."
+            );
+            return;
+        }
+        if (targetType === "repo" && urlIsFile) {
+            setError(
+                "Switch Target Type to \"File in Repo (.md)\" for /blob/ or /tree/ links, or enter the root repository URL."
+            );
             return;
         }
 
@@ -120,6 +146,8 @@ export default function ExperimentForm({
                 experimentNumber: num,
                 experimentTitle: title,
                 githubUrl: url,
+                isRepo: targetType === "repo",
+                isFile: targetType === "file",
                 keywords: finalKeywords
             });
 
@@ -127,6 +155,7 @@ export default function ExperimentForm({
                 setExperimentNumber("");
                 setExperimentTitle("");
                 setGithubUrl("");
+                setTargetType("repo");
                 setKeywords([]);
                 setKeywordInput("");
             }
@@ -195,19 +224,66 @@ export default function ExperimentForm({
                     </div>
 
                     <div className="form-group span-full">
-                        <label htmlFor="expUrl">GitHub Repository URL</label>
+                        <label>GitHub Link Type</label>
+                        <div className="target-type-switch" role="group" aria-label="Experiment GitHub link type">
+                            <button
+                                type="button"
+                                className={`target-type-btn ${targetType === "repo" ? "active" : ""}`}
+                                aria-pressed={targetType === "repo"}
+                                onClick={() => {
+                                    setTargetType("repo");
+                                    if (error) setError("");
+                                }}
+                            >
+                                <FolderGit2 size={14} aria-hidden="true" />
+                                <span>GitHub Repository</span>
+                            </button>
+                            <button
+                                type="button"
+                                className={`target-type-btn ${targetType === "file" ? "active" : ""}`}
+                                aria-pressed={targetType === "file"}
+                                onClick={() => {
+                                    setTargetType("file");
+                                    if (error) setError("");
+                                }}
+                            >
+                                <FileText size={14} aria-hidden="true" />
+                                <span>File in Repo (.md)</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="form-group span-full">
+                        <label htmlFor="expUrl">
+                            {targetType === "file"
+                                ? "GitHub File URL (.md)"
+                                : "GitHub Repository URL"}
+                        </label>
                         <input
                             id="expUrl"
                             type="url"
                             className="form-control"
                             value={githubUrl}
                             onChange={(e) => {
-                                setGithubUrl(e.target.value);
+                                const nextUrl = e.target.value;
+                                setGithubUrl(nextUrl);
+                                if (detectFileUrl(nextUrl)) {
+                                    setTargetType("file");
+                                }
                                 if (error) setError("");
                             }}
-                            placeholder="https://github.com/organization/repository-name"
+                            placeholder={
+                                targetType === "file"
+                                    ? "https://github.com/owner/repo/blob/main/Experiment5/README.md"
+                                    : "https://github.com/organization/repository-name"
+                            }
                             required
                         />
+                        <span className="input-hint">
+                            {targetType === "file"
+                                ? "Matches this experiment to the corresponding .md file inside the student's repository."
+                                : "Matches this experiment to a dedicated student repository by name, keywords, or README."}
+                        </span>
                     </div>
 
                     <div className="form-group span-full">

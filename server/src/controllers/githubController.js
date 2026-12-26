@@ -4,6 +4,7 @@ const crypto = require("crypto");
 const Student = require("../models/Student");
 const {
     getUserRepositories,
+    getRepositoryMarkdownFiles,
     clearUserRepositoryCache,
     encryptToken,
     decryptToken
@@ -762,11 +763,62 @@ const disconnectGitHub = async (req, res) => {
     }
 };
 
+const getGitHubRepositoryFiles = async (req, res) => {
+    try {
+        const owner = String(req.params.owner || "").trim();
+        const repo = String(req.params.repo || "").trim();
+        const branch = String(req.query.branch || "main").trim() || "main";
+        const forceRefresh = req.query.forceRefresh === "true";
+
+        if (!owner || !repo) {
+            return res.status(400).json({
+                success: false,
+                message: "Repository owner and name are required"
+            });
+        }
+
+        let accessToken = null;
+        if (req.student?.studentId) {
+            const studentDoc = await Student.findById(req.student.studentId).select(
+                "+githubAccessToken +githubAccounts.accessToken"
+            );
+            const accounts = studentDoc ? getNormalizedAccounts(studentDoc) : [];
+            const matchingAccount = accounts.find(
+                (acc) => (acc.username || "").toLowerCase() === owner.toLowerCase()
+            );
+            if (matchingAccount?.accessToken) {
+                accessToken = decryptToken(matchingAccount.accessToken);
+            }
+        }
+
+        const files = await getRepositoryMarkdownFiles(owner, repo, {
+            defaultBranch: branch,
+            forceRefresh,
+            accessToken
+        });
+
+        return res.status(200).json({
+            success: true,
+            owner,
+            repo,
+            branch,
+            files
+        });
+    } catch (error) {
+        console.error("GitHub repository files fetch error:", error.message);
+        return res.status(500).json({
+            success: false,
+            message: "Unable to fetch repository markdown files"
+        });
+    }
+};
+
 module.exports = {
     connectGitHub,
     githubCallback,
     getGitHubStatus,
     getGitHubRepositories,
+    getGitHubRepositoryFiles,
     setPrimaryGitHubAccount,
     removeGitHubAccount,
     disconnectGitHub,

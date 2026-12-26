@@ -5,6 +5,7 @@ const {
     githubCallback,
     getGitHubStatus,
     getGitHubRepositories,
+    getGitHubRepositoryFiles,
     setPrimaryGitHubAccount,
     removeGitHubAccount,
     disconnectGitHub
@@ -23,6 +24,7 @@ router.get("/callback", githubCallback);
 // Connection management & public repository fetch across connected accounts.
 router.get("/status", requireStudent, getGitHubStatus);
 router.get("/repos", requireStudent, getGitHubRepositories);
+router.get("/repos/:owner/:repo/files", requireStudent, getGitHubRepositoryFiles);
 router.post("/accounts/:githubId/primary", requireStudent, setPrimaryGitHubAccount);
 router.delete("/accounts/:githubId", requireStudent, removeGitHubAccount);
 router.post("/disconnect", requireStudent, disconnectGitHub);

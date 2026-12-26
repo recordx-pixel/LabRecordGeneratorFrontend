@@ -3,9 +3,11 @@ const crypto = require("crypto");
 
 const CACHE_TTL = 10 * 60 * 1000; // 10 minutes
 const README_CACHE_TTL = 15 * 60 * 1000; // 15 minutes
+const MD_CACHE_TTL = 15 * 60 * 1000; // 15 minutes
 const MAX_README_CHARS = 12000;
 const repositoryCache = new Map();
 const readmeCache = new Map();
+const repoMarkdownCache = new Map();
 
 const getEncryptionKey = () => {
     const secret = process.env.GITHUB_TOKEN_ENCRYPTION_KEY || process.env.JWT_SECRET;
@@ -58,6 +60,11 @@ const clearUserRepositoryCache = (githubUsername) => {
     for (const key of readmeCache.keys()) {
         if (key.startsWith(`${username}/`)) {
             readmeCache.delete(key);
+        }
+    }
+    for (const key of repoMarkdownCache.keys()) {
+        if (key.startsWith(`${username}/`)) {
+            repoMarkdownCache.delete(key);
         }
     }
 };
@@ -139,7 +146,8 @@ const getUserRepositories = async (
                     htmlUrl: repo.html_url,
                     description: repo.description || "",
                     language: repo.language || null,
-                    updatedAt: repo.updated_at || null
+                    updatedAt: repo.updated_at || null,
+                    defaultBranch: repo.default_branch || "main"
                 }))
             );
 
@@ -262,9 +270,94 @@ const getRepositoryReadme = async (
     }
 };
 
+const getRepositoryMarkdownFiles = async (
+    owner,
+    repoName,
+    { defaultBranch = "main", forceRefresh = false, accessToken = null } = {}
+) => {
+    const cleanOwner = String(owner || "").trim();
+    const cleanRepo = String(repoName || "").trim();
+    const branch = String(defaultBranch || "main").trim() || "main";
+    if (!cleanOwner || !cleanRepo) return [];
+
+    const cacheKey = `${cleanOwner.toLowerCase()}/${cleanRepo.toLowerCase()}@${branch}`;
+    const cached = repoMarkdownCache.get(cacheKey);
+
+    if (!forceRefresh && cached && Date.now() < cached.expiresAt) {
+        return cached.files;
+    }
+
+    const headers = {
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "RecordX-App"
+    };
+
+    if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
+    }
+
+    try {
+        const response = await axios.get(
+            `https://api.github.com/repos/${encodeURIComponent(cleanOwner)}/${encodeURIComponent(cleanRepo)}/git/trees/${encodeURIComponent(branch)}`,
+            {
+                params: { recursive: 1 },
+                headers,
+                timeout: 7000
+            }
+        );
+
+        const tree = Array.isArray(response.data?.tree) ? response.data.tree : [];
+        const files = tree
+            .filter(
+                (item) =>
+                    item &&
+                    item.type === "blob" &&
+                    typeof item.path === "string" &&
+                    /\.md$/i.test(item.path)
+            )
+            .map((item) => {
+                const encodedPath = item.path
+                    .split("/")
+                    .map((segment) => encodeURIComponent(segment))
+                    .join("/");
+                return {
+                    path: item.path,
+                    fileName: item.path.split("/").pop(),
+                    htmlUrl: `https://github.com/${encodeURIComponent(cleanOwner)}/${encodeURIComponent(cleanRepo)}/blob/${encodeURIComponent(branch)}/${encodedPath}`
+                };
+            });
+
+        repoMarkdownCache.set(cacheKey, {
+            files,
+            expiresAt: Date.now() + MD_CACHE_TTL
+        });
+
+        return files;
+    } catch (error) {
+        const status = error.response?.status;
+        if (status === 404 || status === 409) {
+            repoMarkdownCache.set(cacheKey, {
+                files: [],
+                expiresAt: Date.now() + MD_CACHE_TTL
+            });
+            return [];
+        }
+
+        if (status === 403 || status === 429) {
+            console.warn(`GitHub tree rate limit for ${cacheKey}`);
+            return [];
+        }
+
+        console.warn(`GitHub markdown tree fetch failed for ${cacheKey}: ${error.message}`);
+        return [];
+    }
+};
+
 module.exports = {
     getUserRepositories,
     getRepositoryReadme,
+    getRepositoryMarkdownFiles,
     clearUserRepositoryCache,
     encryptToken,
     decryptToken

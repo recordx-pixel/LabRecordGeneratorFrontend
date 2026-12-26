@@ -31,6 +31,22 @@ const experimentSchema = new mongoose.Schema(
             trim: true
         },
 
+        isRepo: {
+            type: Boolean,
+            default: true
+        },
+
+        isFile: {
+            type: Boolean,
+            default: false
+        },
+
+        filePath: {
+            type: String,
+            default: "",
+            trim: true
+        },
+
         keywords: {
             type: [String],
             default: []

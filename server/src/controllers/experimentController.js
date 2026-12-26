@@ -22,6 +22,96 @@ const normalizeKeywords = (raw) => {
     return result;
 };
 
+const parseGithubUrl = (rawUrl, { requestedIsFile, requestedIsRepo } = {}) => {
+    const cleanedUrl = String(rawUrl || "").trim();
+    let github;
+
+    try {
+        github = new URL(cleanedUrl);
+    } catch {
+        return { error: "Invalid GitHub URL" };
+    }
+
+    if (
+        github.protocol !== "https:" ||
+        (github.hostname !== "github.com" && github.hostname !== "www.github.com")
+    ) {
+        return {
+            error: "GitHub URL must be a valid https://github.com repository or file URL"
+        };
+    }
+
+    const pathParts = github.pathname.split("/").filter(Boolean);
+
+    // Reject single-segment URLs like https://github.com/username
+    if (pathParts.length < 2) {
+        return {
+            error: "GitHub URL must contain username and repository name"
+        };
+    }
+
+    const urlIsRepo = pathParts.length === 2;
+    const urlIsFile =
+        pathParts.length >= 4 &&
+        (pathParts[2] === "blob" || pathParts[2] === "tree") &&
+        Boolean(pathParts[3]);
+
+    if (!urlIsRepo && !urlIsFile) {
+        return {
+            error: "GitHub URL must be a repository URL (https://github.com/user/repo) or a file/folder link (/blob/ or /tree/)"
+        };
+    }
+
+    const explicitFile =
+        typeof requestedIsFile === "boolean"
+            ? requestedIsFile
+            : typeof requestedIsRepo === "boolean"
+              ? !requestedIsRepo
+              : null;
+
+    if (explicitFile === true && !urlIsFile) {
+        return {
+            error: "File type requires a GitHub /blob/ or /tree/ URL (e.g. https://github.com/user/repo/blob/main/exp-01.md)"
+        };
+    }
+    if (explicitFile === false && !urlIsRepo) {
+        return {
+            error: "Repository type requires a root GitHub repository URL (https://github.com/user/repo)"
+        };
+    }
+
+    const isFile = explicitFile !== null ? explicitFile : urlIsFile;
+    const isRepo = !isFile;
+
+    const repositoryName = pathParts[1].replace(/\.git$/i, "");
+    if (!repositoryName) {
+        return {
+            error: "GitHub URL must contain username and repository name"
+        };
+    }
+
+    const filePath = isFile
+        ? pathParts
+              .slice(4)
+              .map((segment) => {
+                  try {
+                      return decodeURIComponent(segment);
+                  } catch {
+                      return segment;
+                  }
+              })
+              .join("/")
+        : "";
+
+    return {
+        githubUrl: cleanedUrl,
+        repositoryName,
+        isRepo,
+        isFile,
+        filePath
+    };
+};
+
 const getExperimentsBySubject = async (req, res) => {
     try {
         const experiments = await Experiment.find({
@@ -49,7 +139,9 @@ const createExperiment = async (req, res) => {
             experimentNumber,
             experimentTitle,
             githubUrl,
-            keywords
+            keywords,
+            isRepo,
+            isFile
         } = req.body;
 
         if (!experimentNumber || !experimentTitle || !githubUrl) {
@@ -59,46 +151,26 @@ const createExperiment = async (req, res) => {
             });
         }
 
-        let github;
-
-        try {
-            github = new URL(githubUrl);
-        } catch (error) {
+        const parsedGithub = parseGithubUrl(githubUrl, {
+            requestedIsFile: isFile,
+            requestedIsRepo: isRepo
+        });
+        if (parsedGithub.error) {
             return res.status(400).json({
                 success: false,
-                message: "Invalid GitHub URL"
+                message: parsedGithub.error
             });
         }
-
-        if (
-            github.protocol !== "https:" ||
-            github.hostname !== "github.com"
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: "GitHub URL must be a valid https://github.com repository URL"
-            });
-        }
-
-        const pathParts = github.pathname
-            .split("/")
-            .filter(Boolean);
-
-        if (pathParts.length !== 2) {
-            return res.status(400).json({
-                success: false,
-                message: "GitHub URL must contain username and repository name"
-            });
-        }
-
-        const repositoryName = pathParts[1];
 
         const experiment = await Experiment.create({
             subjectId: req.params.subjectId,
             experimentNumber,
             experimentTitle,
-            githubUrl,
-            repositoryName,
+            githubUrl: parsedGithub.githubUrl,
+            repositoryName: parsedGithub.repositoryName,
+            isRepo: parsedGithub.isRepo,
+            isFile: parsedGithub.isFile,
+            filePath: parsedGithub.filePath,
             keywords: normalizeKeywords(keywords)
         });
 
@@ -123,7 +195,9 @@ const updateExperiment = async (req, res) => {
             experimentNumber,
             experimentTitle,
             githubUrl,
-            keywords
+            keywords,
+            isRepo,
+            isFile
         } = req.body;
 
         if (!experimentNumber || !experimentTitle || !githubUrl) {
@@ -133,45 +207,25 @@ const updateExperiment = async (req, res) => {
             });
         }
 
-        let github;
-
-        try {
-            github = new URL(githubUrl);
-        } catch (error) {
+        const parsedGithub = parseGithubUrl(githubUrl, {
+            requestedIsFile: isFile,
+            requestedIsRepo: isRepo
+        });
+        if (parsedGithub.error) {
             return res.status(400).json({
                 success: false,
-                message: "Invalid GitHub URL"
+                message: parsedGithub.error
             });
         }
-
-        if (
-            github.protocol !== "https:" ||
-            github.hostname !== "github.com"
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: "GitHub URL must be a valid https://github.com repository URL"
-            });
-        }
-
-        const pathParts = github.pathname
-            .split("/")
-            .filter(Boolean);
-
-        if (pathParts.length !== 2) {
-            return res.status(400).json({
-                success: false,
-                message: "GitHub URL must contain username and repository name"
-            });
-        }
-
-        const repositoryName = pathParts[1];
 
         const updateFields = {
             experimentNumber,
             experimentTitle,
-            githubUrl,
-            repositoryName
+            githubUrl: parsedGithub.githubUrl,
+            repositoryName: parsedGithub.repositoryName,
+            isRepo: parsedGithub.isRepo,
+            isFile: parsedGithub.isFile,
+            filePath: parsedGithub.filePath
         };
         if (keywords !== undefined) {
             updateFields.keywords = normalizeKeywords(keywords);

@@ -5,6 +5,7 @@ const Experiment = require("../models/Experiment");
 const {
     getUserRepositories,
     getRepositoryReadme,
+    getRepositoryMarkdownFiles,
     decryptToken
 } = require("../services/githubService");
 
@@ -169,12 +170,24 @@ const generateRecord = async (req, res) => {
             }));
         }
 
-        // 5. Match experiments with repositories (Phase 1 metadata + Phase 2 README regex analysis)
+        // 5. Match experiments with repositories (Phase 1 metadata + Phase 1.5 .md files + Phase 2 README regex)
         const matchedExperiments =
             await matchExperimentsWithRepositoriesWithReadme(
                 experiments,
                 repositories,
                 {
+                    getMarkdownFiles: (repo) =>
+                        getRepositoryMarkdownFiles(
+                            repo.ownerUsername || effectiveGithubUsername,
+                            repo.name,
+                            {
+                                defaultBranch: repo.defaultBranch || "main",
+                                forceRefresh,
+                                accessToken: repo.ownerGithubId
+                                    ? tokenByGithubId.get(repo.ownerGithubId) || null
+                                    : null
+                            }
+                        ),
                     getReadme: (repo) =>
                         getRepositoryReadme(
                             repo.ownerUsername || effectiveGithubUsername,

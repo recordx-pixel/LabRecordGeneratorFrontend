@@ -1,5 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { Plus, Check, X } from "lucide-react";
+import { Plus, Check, X, FolderGit2, FileText } from "lucide-react";
+
+function detectFileUrl(url) {
+    return /^https?:\/\/(www\.)?github\.com\/[^/]+\/[^/]+\/(blob|tree)\/[^/]+/i.test(
+        String(url || "").trim()
+    );
+}
 
 export default function ExperimentFormModal({
     isOpen,
@@ -11,6 +17,7 @@ export default function ExperimentFormModal({
     const [experimentNumber, setExperimentNumber] = useState("");
     const [experimentTitle, setExperimentTitle] = useState("");
     const [githubUrl, setGithubUrl] = useState("");
+    const [targetType, setTargetType] = useState("repo"); // "repo" | "file"
     const [error, setError] = useState("");
 
     const isEditMode = Boolean(initialData && initialData._id);
@@ -20,10 +27,16 @@ export default function ExperimentFormModal({
             setExperimentNumber(initialData.experimentNumber ?? "");
             setExperimentTitle(initialData.experimentTitle ?? "");
             setGithubUrl(initialData.githubUrl ?? "");
+            const inferredFile =
+                typeof initialData.isFile === "boolean"
+                    ? initialData.isFile
+                    : detectFileUrl(initialData.githubUrl);
+            setTargetType(inferredFile ? "file" : "repo");
         } else {
             setExperimentNumber("");
             setExperimentTitle("");
             setGithubUrl("");
+            setTargetType("repo");
         }
         setError("");
     }, [initialData, isOpen]);
@@ -34,8 +47,22 @@ export default function ExperimentFormModal({
         e.preventDefault();
         setError("");
 
-        if (!experimentNumber || !experimentTitle.trim() || !githubUrl.trim()) {
+        const url = githubUrl.trim();
+        if (!experimentNumber || !experimentTitle.trim() || !url) {
             setError("All fields are required.");
+            return;
+        }
+        const urlIsFile = detectFileUrl(url);
+        if (targetType === "file" && !urlIsFile) {
+            setError(
+                "File type requires a GitHub /blob/ or /tree/ URL (e.g. https://github.com/owner/repo/blob/main/exp-01.md)."
+            );
+            return;
+        }
+        if (targetType === "repo" && urlIsFile) {
+            setError(
+                "Switch Link Type to \"File in Repo (.md)\" for /blob/ or /tree/ URLs, or enter a repository root URL."
+            );
             return;
         }
 
@@ -43,7 +70,9 @@ export default function ExperimentFormModal({
             await onSubmit({
                 experimentNumber: Number(experimentNumber),
                 experimentTitle: experimentTitle.trim(),
-                githubUrl: githubUrl.trim()
+                githubUrl: url,
+                isRepo: targetType === "repo",
+                isFile: targetType === "file"
             });
             onClose();
         } catch (err) {
@@ -93,14 +122,59 @@ export default function ExperimentFormModal({
                         </div>
 
                         <div className="form-group">
-                            <label htmlFor="expGithub">GitHub Repository URL</label>
+                            <label>GitHub Link Type</label>
+                            <div className="target-type-switch" role="group" aria-label="Experiment GitHub link type">
+                                <button
+                                    type="button"
+                                    className={`target-type-btn ${targetType === "repo" ? "active" : ""}`}
+                                    aria-pressed={targetType === "repo"}
+                                    onClick={() => {
+                                        setTargetType("repo");
+                                        if (error) setError("");
+                                    }}
+                                >
+                                    <FolderGit2 size={14} aria-hidden="true" />
+                                    <span>GitHub Repository</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    className={`target-type-btn ${targetType === "file" ? "active" : ""}`}
+                                    aria-pressed={targetType === "file"}
+                                    onClick={() => {
+                                        setTargetType("file");
+                                        if (error) setError("");
+                                    }}
+                                >
+                                    <FileText size={14} aria-hidden="true" />
+                                    <span>File in Repo (.md)</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="form-group">
+                            <label htmlFor="expGithub">
+                                {targetType === "file"
+                                    ? "GitHub File URL (.md)"
+                                    : "GitHub Repository URL"}
+                            </label>
                             <input
                                 id="expGithub"
                                 type="url"
                                 className="form-control"
                                 value={githubUrl}
-                                onChange={(e) => setGithubUrl(e.target.value)}
-                                placeholder="https://github.com/example/19CS404-DBMS-ER-Diagram"
+                                onChange={(e) => {
+                                    const nextUrl = e.target.value;
+                                    setGithubUrl(nextUrl);
+                                    if (detectFileUrl(nextUrl)) {
+                                        setTargetType("file");
+                                    }
+                                    if (error) setError("");
+                                }}
+                                placeholder={
+                                    targetType === "file"
+                                        ? "https://github.com/example/19CS404-DBMS-Lab/blob/main/Exp1/README.md"
+                                        : "https://github.com/example/19CS404-DBMS-ER-Diagram"
+                                }
                                 required
                             />
                         </div>

@@ -1,5 +1,6 @@
 const MAX_REGEX_LENGTH = 80;
 const PHASE1_THRESHOLD = 14;
+const MD_FILE_THRESHOLD = 14;
 const PHASE2_THRESHOLD = 16;
 
 const TITLE_STOPWORDS = new Set([
@@ -82,10 +83,217 @@ const extractSignificantTokens = (title) => {
 const buildExperimentNumberRegex = (experimentNumber) => {
     const num = Number(experimentNumber);
     if (!Number.isInteger(num) || num <= 0) return null;
+    // Use non-alphanumeric boundaries so underscores (e.g. Experiment5_Subqueries_Views) still match.
     return new RegExp(
-        `\\b(?:exp(?:eriment)?|ex|lab)[\\s._-]*0*${num}\\b`,
+        `(?:^|[^a-z0-9])(?:exp(?:eriment)?|ex|lab)[\\s._-]*0*${num}(?=$|[^a-z0-9])`,
         "i"
     );
+};
+
+const extractExpectedFilePathFromUrl = (rawUrl) => {
+    if (!rawUrl) return "";
+    try {
+        const parsed = new URL(String(rawUrl).trim());
+        if (parsed.hostname !== "github.com" && parsed.hostname !== "www.github.com") {
+            return "";
+        }
+        const parts = parsed.pathname.split("/").filter(Boolean);
+        if (parts.length >= 5 && (parts[2] === "blob" || parts[2] === "tree")) {
+            return parts
+                .slice(4)
+                .map((seg) => {
+                    try {
+                        return decodeURIComponent(seg);
+                    } catch {
+                        return seg;
+                    }
+                })
+                .join("/");
+        }
+        return "";
+    } catch {
+        return "";
+    }
+};
+
+const buildStandaloneNumberRegex = (experimentNumber) => {
+    const num = Number(experimentNumber);
+    if (!Number.isInteger(num) || num <= 0) return null;
+    return new RegExp(`(?:^|[\\s._/-])0*${num}(?:[\\s._/-]|$)`);
+};
+
+const resolveExperimentTarget = (experiment) => {
+    const inferredFilePath = extractExpectedFilePathFromUrl(experiment?.githubUrl);
+    const hasExplicitIsFile = typeof experiment?.isFile === "boolean";
+    const hasExplicitIsRepo = typeof experiment?.isRepo === "boolean";
+
+    let isFile;
+    if (hasExplicitIsFile) {
+        isFile = experiment.isFile;
+    } else if (hasExplicitIsRepo) {
+        isFile = !experiment.isRepo;
+    } else {
+        isFile = Boolean(inferredFilePath);
+    }
+
+    const filePath = isFile
+        ? String(experiment?.filePath || inferredFilePath || "").trim()
+        : "";
+
+    return {
+        isFile,
+        isRepo: !isFile,
+        filePath
+    };
+};
+
+const isRootReadme = (mdFile) =>
+    Boolean(
+        mdFile &&
+            typeof mdFile.path === "string" &&
+            !mdFile.path.includes("/") &&
+            /^readme\.md$/i.test(mdFile.fileName || mdFile.path)
+    );
+
+const scoreMarkdownFile = (experiment, mdFile) => {
+    const filePath = String(mdFile.path || "");
+    const fileName = String(mdFile.fileName || filePath.split("/").pop() || "");
+    const baseName = fileName.replace(/\.md$/i, "");
+    const dirPath = filePath.includes("/")
+        ? filePath.slice(0, filePath.lastIndexOf("/"))
+        : "";
+
+    const baseLower = baseName.toLowerCase();
+    const baseNorm = normalizeText(baseName);
+    const dirLower = dirPath.toLowerCase();
+    const dirNorm = normalizeText(dirPath);
+    const fullLower = filePath.toLowerCase();
+
+    const expectedRaw = String(experiment.repositoryName || "").trim().toLowerCase();
+    const expectedBase = expectedRaw
+        .split("/")
+        .pop()
+        .replace(/\.md$/i, "");
+    const expectedNorm = normalizeText(expectedBase);
+    const expectedFilePath = resolveExperimentTarget(experiment).filePath;
+    const expectedFilePathLower = expectedFilePath.toLowerCase();
+    const expectedDirLower = expectedFilePath.includes("/")
+        ? expectedFilePath.slice(0, expectedFilePath.lastIndexOf("/")).toLowerCase()
+        : "";
+
+    // 1. Exact relative path match from experiment's GitHub /blob/.../*.md URL
+    if (expectedFilePathLower && fullLower === expectedFilePathLower) {
+        return { score: 1000, matchedKeywords: [] };
+    }
+
+    // 2. Exact .md filename match against configured repositoryName / file path
+    if (
+        expectedRaw &&
+        (fileName.toLowerCase() === expectedRaw ||
+            (baseLower === expectedBase && (expectedRaw.endsWith(".md") || expectedRaw.includes("/"))) ||
+            fullLower === expectedRaw)
+    ) {
+        return { score: 1000, matchedKeywords: [] };
+    }
+
+    let score = 0;
+    const matchedKeywords = [];
+
+    // Strong boost if the experiment's template folder name matches (e.g. Experiment5_Subqueries_Views/...)
+    if (expectedDirLower && dirLower === expectedDirLower) {
+        score += 60;
+    } else if (expectedDirLower && dirNorm) {
+        const expectedDirTokens = extractSignificantTokens(expectedDirLower);
+        let dirHits = 0;
+        for (const token of expectedDirTokens) {
+            const tokenRegex = new RegExp(`\\b${escapeRegex(token)}\\b`, "i");
+            if (tokenRegex.test(dirNorm) || tokenRegex.test(baseNorm)) {
+                score += 10;
+                dirHits++;
+            }
+        }
+        if (expectedDirTokens.length >= 2 && dirHits / expectedDirTokens.length >= 0.5) {
+            score += 12;
+        }
+    }
+
+    if (expectedBase && expectedRaw.endsWith(".md") && expectedNorm && baseNorm.includes(expectedNorm)) {
+        score += 35;
+    }
+
+    // 2. Multi-keyword & regex matching on .md filename and folder path
+    const keywords = Array.isArray(experiment.keywords) ? experiment.keywords : [];
+    for (const rawKw of keywords) {
+        const matcher = compileKeywordMatcher(rawKw);
+        if (!matcher) continue;
+
+        if (
+            !matcher.isRegex &&
+            (baseLower === matcher.raw || (matcher.norm && baseNorm === matcher.norm))
+        ) {
+            score += 35;
+            matchedKeywords.push(matcher.raw);
+            continue;
+        }
+
+        const nameHit = testMatcherOnText(matcher, baseLower, baseNorm);
+        if (nameHit === "boundary_or_regex") {
+            score += 24;
+            matchedKeywords.push(matcher.raw);
+            continue;
+        }
+        if (nameHit === "substring") {
+            score += 14;
+            matchedKeywords.push(matcher.raw);
+            continue;
+        }
+
+        const dirHit = testMatcherOnText(matcher, dirLower, dirNorm);
+        if (dirHit === "boundary_or_regex") {
+            score += 12;
+            matchedKeywords.push(matcher.raw);
+        } else if (dirHit === "substring") {
+            score += 6;
+            matchedKeywords.push(matcher.raw);
+        }
+    }
+
+    if (matchedKeywords.length >= 2) {
+        score += 8 * (matchedKeywords.length - 1);
+    }
+
+    // 3. Significant experiment title token overlap on filename & folder path
+    const titleTokens = extractSignificantTokens(experiment.experimentTitle);
+    let titleTokensMatched = 0;
+    for (const token of titleTokens) {
+        const tokenRegex = new RegExp(`\\b${escapeRegex(token)}\\b`, "i");
+        if (tokenRegex.test(baseNorm) || baseLower.includes(token)) {
+            score += 10;
+            titleTokensMatched++;
+        } else if (tokenRegex.test(dirNorm) || dirLower.includes(token)) {
+            score += 5;
+            titleTokensMatched++;
+        }
+    }
+
+    if (titleTokens.length >= 2 && titleTokensMatched / titleTokens.length >= 0.5) {
+        score += 12;
+    }
+
+    // 4. Experiment number signal (e.g., exp-01.md, 01-binary-search.md, lab4/readme.md)
+    const expNumRegex = buildExperimentNumberRegex(experiment.experimentNumber);
+    const standaloneNumRegex = buildStandaloneNumberRegex(experiment.experimentNumber);
+    if (expNumRegex && expNumRegex.test(baseLower)) {
+        score += 18;
+    } else if (standaloneNumRegex && standaloneNumRegex.test(baseLower)) {
+        score += 14;
+    } else if (expNumRegex && expNumRegex.test(dirLower)) {
+        score += 10;
+    } else if (standaloneNumRegex && standaloneNumRegex.test(dirLower)) {
+        score += 6;
+    }
+
+    return { score, matchedKeywords };
 };
 
 const testMatcherOnText = (matcher, rawText, normText) => {
@@ -311,11 +519,23 @@ const assignPairsGreedily = (candidates, assignedExpIndices, assignedRepoKeys) =
     return assignments;
 };
 
-const runPhase1 = (experiments, repositories) => {
+const runPhase1 = (experiments, repositories, { sharedRepoNames = new Set() } = {}) => {
     const candidates = [];
     const weakScores = new Map(); // `${expIdx}:${repoIdx}` -> score
 
     experiments.forEach((experiment, expIdx) => {
+        const target = resolveExperimentTarget(experiment);
+        // isFile experiments are matched against repository .md files in Phase 1.5, never locked to a repo root in Phase 1.
+        if (target.isFile && sharedRepoNames.size > 0) {
+            return;
+        }
+        const expectedName = String(experiment.repositoryName || "").trim().toLowerCase();
+        // Skip locking a shared multi-experiment repo to a single experiment in Phase 1
+        // so all experiments sharing it can match individual .md files in Phase 1.5.
+        if (expectedName && sharedRepoNames.has(expectedName)) {
+            return;
+        }
+
         repositories.forEach((repo, repoIdx) => {
             const result = scoreRepoPhase1(experiment, repo);
             if (result.score > 0) {
@@ -345,15 +565,20 @@ const runPhase1 = (experiments, repositories) => {
 
     const results = experiments.map((experiment, expIdx) => {
         const match = assignments.get(expIdx);
+        const target = resolveExperimentTarget(experiment);
         return {
             experimentNumber: experiment.experimentNumber,
             experimentTitle: experiment.experimentTitle,
             repositoryName: experiment.repositoryName,
+            isRepo: target.isRepo,
+            isFile: target.isFile,
+            filePath: target.filePath,
             keywords: Array.isArray(experiment.keywords) ? experiment.keywords : [],
             githubUrl: match ? match.repo.htmlUrl : null,
             matched: Boolean(match),
             matchedBy: match ? match.matchedBy : null,
-            matchedKeywords: match ? match.matchedKeywords : []
+            matchedKeywords: match ? match.matchedKeywords : [],
+            matchedFilePath: null
         };
     });
 
@@ -388,33 +613,170 @@ const matchExperimentsWithRepositories = (experiments, repositories) =>
     runPhase1(experiments, repositories).results;
 
 /**
- * Two-phase hybrid matching:
+ * Three-phase hybrid matching:
  * Phase 1: In-memory exact + multi-keyword/regex/title scoring across repo metadata.
- * Phase 2: Targeted README fetch & regex/heading/body analysis ONLY for unmatched experiments.
+ * Phase 1.5: Multi-.md file matching inside shared/candidate repos (allows multiple
+ *            experiments to map to distinct .md blob URLs inside the same repository).
+ * Phase 2: Targeted README fetch & regex/heading/body analysis for remaining unmatched experiments.
  */
 const matchExperimentsWithRepositoriesWithReadme = async (
     experiments,
     repositories,
-    { getReadme = null, maxReadmeRepos = 12, concurrency = 5 } = {}
+    {
+        getReadme = null,
+        getMarkdownFiles = null,
+        maxReadmeRepos = 12,
+        maxMarkdownRepos = 8,
+        concurrency = 5
+    } = {}
 ) => {
+    // Detect repository names intentionally shared by 2+ experiments (multi-.md repo pattern)
+    const repoNameCounts = new Map();
+    for (const exp of experiments) {
+        const name = String(exp.repositoryName || "").trim().toLowerCase();
+        if (!name || name.endsWith(".md")) continue;
+        repoNameCounts.set(name, (repoNameCounts.get(name) || 0) + 1);
+    }
+
+    const sharedRepoNames = new Set();
+    if (typeof getMarkdownFiles === "function") {
+        for (const [name, count] of repoNameCounts.entries()) {
+            if (count >= 2) sharedRepoNames.add(name);
+        }
+        // Any experiment explicitly flagged isFile (or referencing a /blob/ or /tree/ URL) routes to Phase 1.5.
+        for (const exp of experiments) {
+            const name = String(exp.repositoryName || "").trim().toLowerCase();
+            const target = resolveExperimentTarget(exp);
+            if (name && target.isFile) {
+                sharedRepoNames.add(name);
+            }
+        }
+    }
+
     const {
         results,
         assignedExpIndices,
         assignedRepoKeys,
         weakScores
-    } = runPhase1(experiments, repositories);
+    } = runPhase1(experiments, repositories, { sharedRepoNames });
+
+    const getUnmatchedExpIndices = () => {
+        const list = [];
+        for (let i = 0; i < experiments.length; i++) {
+            if (!assignedExpIndices.has(i)) list.push(i);
+        }
+        return list;
+    };
+
+    // Phase 1.5: Inspect .md files inside shared or candidate repos for unmatched experiments
+    let unmatchedExpIndices = getUnmatchedExpIndices();
+    if (typeof getMarkdownFiles === "function" && unmatchedExpIndices.length > 0 && repositories.length > 0) {
+        const mdCandidateRepos = repositories.map((repo, repoIdx) => {
+            const repoNameLower = String(repo.name || "").trim().toLowerCase();
+            const isShared = sharedRepoNames.has(repoNameLower);
+            const matchesUnmatchedExpected = unmatchedExpIndices.some((expIdx) => {
+                const expRepo = String(experiments[expIdx].repositoryName || "").trim().toLowerCase();
+                return expRepo && (repoNameLower === expRepo || expRepo.startsWith(`${repoNameLower}/`));
+            });
+            let maxWeakScore = 0;
+            for (const expIdx of unmatchedExpIndices) {
+                const ws = weakScores.get(`${expIdx}:${repoIdx}`) || 0;
+                if (ws > maxWeakScore) maxWeakScore = ws;
+            }
+            const updatedMs = repo.updatedAt ? new Date(repo.updatedAt).getTime() || 0 : 0;
+            const repoKey = getRepoKey(repo);
+            const isAlreadyAssignedRepo = Boolean(repoKey && assignedRepoKeys.has(repoKey));
+
+            return {
+                repo,
+                repoIdx,
+                isShared,
+                matchesUnmatchedExpected,
+                isAlreadyAssignedRepo,
+                maxWeakScore,
+                updatedMs
+            };
+        });
+
+        // Prioritize shared repos and repos explicitly referenced by unmatched experiments,
+        // then unassigned repos with weak clues, then most recently updated.
+        mdCandidateRepos.sort((a, b) => {
+            if (a.isShared !== b.isShared) return a.isShared ? -1 : 1;
+            if (a.matchesUnmatchedExpected !== b.matchesUnmatchedExpected) {
+                return a.matchesUnmatchedExpected ? -1 : 1;
+            }
+            if (a.isAlreadyAssignedRepo !== b.isAlreadyAssignedRepo) {
+                return a.isAlreadyAssignedRepo ? 1 : -1;
+            }
+            if (b.maxWeakScore !== a.maxWeakScore) return b.maxWeakScore - a.maxWeakScore;
+            return b.updatedMs - a.updatedMs;
+        });
+
+        const reposToScan = mdCandidateRepos.slice(0, maxMarkdownRepos);
+        const mdEntries = await mapWithConcurrency(
+            reposToScan,
+            concurrency,
+            async (item) => {
+                try {
+                    const files = await getMarkdownFiles(item.repo);
+                    const nonReadmeFiles = (Array.isArray(files) ? files : []).filter(
+                        (file) => file && file.htmlUrl && !isRootReadme(file)
+                    );
+                    return { ...item, files: nonReadmeFiles };
+                } catch {
+                    return { ...item, files: [] };
+                }
+            }
+        );
+
+        const mdCandidates = [];
+        for (const entry of mdEntries) {
+            if (entry.files.length === 0) continue;
+            for (const expIdx of unmatchedExpIndices) {
+                const experiment = experiments[expIdx];
+                for (const mdFile of entry.files) {
+                    const { score, matchedKeywords } = scoreMarkdownFile(experiment, mdFile);
+                    if (score >= MD_FILE_THRESHOLD) {
+                        mdCandidates.push({
+                            expIdx,
+                            repoIdx: entry.repoIdx,
+                            repo: entry.repo,
+                            mdFile,
+                            // Uniqueness is per .md file URL so one repo can serve many experiments!
+                            repoKey: String(mdFile.htmlUrl).toLowerCase(),
+                            score,
+                            matchedBy: "markdownFile",
+                            matchedKeywords
+                        });
+                    }
+                }
+            }
+        }
+
+        const assignedFileKeys = new Set();
+        const mdAssignments = assignPairsGreedily(
+            mdCandidates,
+            assignedExpIndices,
+            assignedFileKeys
+        );
+
+        for (const [expIdx, match] of mdAssignments.entries()) {
+            results[expIdx] = {
+                ...results[expIdx],
+                githubUrl: match.mdFile.htmlUrl,
+                matched: true,
+                matchedBy: "markdownFile",
+                matchedKeywords: match.matchedKeywords,
+                matchedFilePath: match.mdFile.path
+            };
+        }
+    }
 
     if (typeof getReadme !== "function") {
         return results;
     }
 
-    const unmatchedExpIndices = [];
-    for (let i = 0; i < experiments.length; i++) {
-        if (!assignedExpIndices.has(i)) {
-            unmatchedExpIndices.push(i);
-        }
-    }
-
+    unmatchedExpIndices = getUnmatchedExpIndices();
     if (unmatchedExpIndices.length === 0) {
         return results;
     }
@@ -505,6 +867,7 @@ const matchExperimentsWithRepositoriesWithReadme = async (
 };
 
 module.exports = {
+    resolveExperimentTarget,
     matchExperimentsWithRepositories,
     matchExperimentsWithRepositoriesWithReadme
 };
