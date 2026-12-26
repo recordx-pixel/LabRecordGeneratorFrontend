@@ -227,22 +227,24 @@ const getRepositoryReadme = async (
         headers.Authorization = `Bearer ${accessToken}`;
     }
 
+    const apiUrl = `https://api.github.com/repos/${encodeURIComponent(cleanOwner)}/${encodeURIComponent(cleanRepo)}/readme`;
+    console.log(`[README-FETCH] GET ${apiUrl} hasToken=${Boolean(accessToken)} forceRefresh=${forceRefresh}`);
+
     try {
-        const response = await axios.get(
-            `https://api.github.com/repos/${encodeURIComponent(cleanOwner)}/${encodeURIComponent(cleanRepo)}/readme`,
-            {
-                headers,
-                timeout: 6000,
-                responseType: "text",
-                transformResponse: [(data) => data]
-            }
-        );
+        const response = await axios.get(apiUrl, {
+            headers,
+            timeout: 8000,
+            responseType: "text",
+            transformResponse: [(data) => data]
+        });
 
         const raw =
             typeof response.data === "string"
                 ? response.data
                 : String(response.data || "");
         const content = raw.slice(0, MAX_README_CHARS);
+        const remaining = response.headers?.["x-ratelimit-remaining"];
+        console.log(`[README-FETCH] API OK status=${response.status} chars=${content.length} rateRemaining=${remaining ?? "n/a"}`);
 
         readmeCache.set(cacheKey, {
             content,
@@ -252,6 +254,15 @@ const getRepositoryReadme = async (
         return content;
     } catch (error) {
         const status = error.response?.status;
+        const remaining = error.response?.headers?.["x-ratelimit-remaining"];
+        const bodyMsg =
+            typeof error.response?.data === "string"
+                ? error.response.data.slice(0, 160)
+                : error.response?.data?.message || error.message;
+        console.warn(
+            `[README-FETCH] API FAIL status=${status ?? "ERR"} rateRemaining=${remaining ?? "n/a"} cacheKey=${cacheKey} msg="${bodyMsg}"`
+        );
+
         if (status === 404) {
             readmeCache.set(cacheKey, {
                 content: "",
@@ -260,13 +271,7 @@ const getRepositoryReadme = async (
             return "";
         }
 
-        if (status === 403 || status === 429) {
-            console.warn(`GitHub README API rate limit (${status}) for ${cacheKey}, falling back to raw.githubusercontent.com`);
-        } else {
-            console.warn(`GitHub README fetch failed for ${cacheKey}: ${error.message}`);
-        }
-
-        // Fallback via GitHub's raw CDN (bypasses api.github.com 60 req/hr unauthenticated limit on shared hosts like Render).
+        // Fallback via GitHub's raw CDN (anonymous — bypasses expired tokens and api.github.com 60 req/hr limit).
         const candidates = [
             ["main", "README.md"],
             ["master", "README.md"],
@@ -277,10 +282,11 @@ const getRepositoryReadme = async (
         ];
         for (const [branch, fileName] of candidates) {
             const rawContent = await getRawMarkdownFile(cleanOwner, cleanRepo, branch, fileName, {
-                accessToken
+                accessToken: null
             });
             if (rawContent && rawContent.trim()) {
                 const content = rawContent.slice(0, MAX_README_CHARS);
+                console.log(`[README-FETCH] RAW FALLBACK HIT ${cacheKey}@${branch}/${fileName} chars=${content.length}`);
                 readmeCache.set(cacheKey, {
                     content,
                     expiresAt: Date.now() + README_CACHE_TTL
@@ -289,6 +295,7 @@ const getRepositoryReadme = async (
             }
         }
 
+        console.warn(`[README-FETCH] ALL FALLBACKS FAILED for ${cacheKey}`);
         return "";
     }
 };
@@ -403,26 +410,46 @@ const getRawMarkdownFile = async (
         headers.Authorization = `Bearer ${accessToken}`;
     }
 
+    const rawUrl = `https://raw.githubusercontent.com/${encodeURIComponent(cleanOwner)}/${encodeURIComponent(cleanRepo)}/${encodeURIComponent(cleanBranch)}/${encodedPath}`;
+    console.log(`[README-FETCH] RAW GET ${rawUrl} hasToken=${Boolean(accessToken)}`);
+
     try {
-        const response = await axios.get(
-            `https://raw.githubusercontent.com/${encodeURIComponent(cleanOwner)}/${encodeURIComponent(cleanRepo)}/${encodeURIComponent(cleanBranch)}/${encodedPath}`,
-            {
-                headers,
-                timeout: 6000,
-                responseType: "text",
-                transformResponse: [(data) => data]
-            }
-        );
+        const response = await axios.get(rawUrl, {
+            headers,
+            timeout: 8000,
+            responseType: "text",
+            transformResponse: [(data) => data]
+        });
 
         const raw =
             typeof response.data === "string"
                 ? response.data
                 : String(response.data || "");
+        console.log(`[README-FETCH] RAW OK status=${response.status} chars=${raw.length} path=${cleanPath}`);
         return raw.slice(0, MAX_README_CHARS);
     } catch (error) {
         const status = error.response?.status;
-        if (status !== 404) {
-            console.warn(`GitHub raw file fetch failed for ${cleanOwner}/${cleanRepo}/${cleanPath}: ${error.message}`);
+        console.warn(`[README-FETCH] RAW FAIL status=${status ?? "ERR"} url=${rawUrl} msg="${error.message}"`);
+
+        // If an auth token caused 401/403 on a public file, retry once anonymously.
+        if (accessToken && (status === 400 || status === 401 || status === 403)) {
+            console.log(`[README-FETCH] RAW RETRY anonymous ${rawUrl}`);
+            try {
+                const retry = await axios.get(rawUrl, {
+                    headers: { "User-Agent": "RecordX-App" },
+                    timeout: 8000,
+                    responseType: "text",
+                    transformResponse: [(data) => data]
+                });
+                const raw =
+                    typeof retry.data === "string"
+                        ? retry.data
+                        : String(retry.data || "");
+                console.log(`[README-FETCH] RAW RETRY OK status=${retry.status} chars=${raw.length}`);
+                return raw.slice(0, MAX_README_CHARS);
+            } catch (retryErr) {
+                console.warn(`[README-FETCH] RAW RETRY FAIL status=${retryErr.response?.status ?? "ERR"} msg="${retryErr.message}"`);
+            }
         }
         return "";
     }

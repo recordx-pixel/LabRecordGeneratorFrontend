@@ -21,18 +21,30 @@ const getAdminGithubAccessToken = async (req) => {
                     accounts.find((acc) => acc.accessToken);
                 if (primary?.accessToken) {
                     const decrypted = decryptToken(primary.accessToken);
-                    if (decrypted) return decrypted;
+                    if (decrypted) {
+                        console.log(`[README-FETCH] auth=admin-oauth user=${primary.username || "unknown"}`);
+                        return decrypted;
+                    }
+                    console.warn(`[README-FETCH] auth=admin-oauth decrypt FAILED for adminKey=${adminKey}`);
                 }
                 if (doc.githubAccessToken) {
                     const decrypted = decryptToken(doc.githubAccessToken);
-                    if (decrypted) return decrypted;
+                    if (decrypted) {
+                        console.log(`[README-FETCH] auth=admin-legacy-oauth adminKey=${adminKey}`);
+                        return decrypted;
+                    }
                 }
             }
         }
-    } catch {
-        // Ignore lookup error and fall back to env token or raw CDN.
+    } catch (err) {
+        console.warn(`[README-FETCH] auth lookup error: ${err.message}`);
     }
-    return process.env.GITHUB_TOKEN || null;
+    if (process.env.GITHUB_TOKEN) {
+        console.log("[README-FETCH] auth=env-GITHUB_TOKEN");
+        return process.env.GITHUB_TOKEN;
+    }
+    console.log("[README-FETCH] auth=none (unauthenticated)");
+    return null;
 };
 
 const normalizeExactRepoNames = (raw, primaryRepoName = "") => {
@@ -157,8 +169,13 @@ const parseGithubUrl = (rawUrl, { requestedIsFile, requestedIsRepo } = {}) => {
 
 const resolveReadmeForGithubUrl = async (parsedGithub, accessToken = null) => {
     if (!parsedGithub?.owner || !parsedGithub?.repositoryName) {
+        console.warn("[README-FETCH] abort: missing owner or repositoryName");
         return { content: "", fileName: "" };
     }
+
+    console.log(
+        `[README-FETCH] start owner=${parsedGithub.owner} repo=${parsedGithub.repositoryName} branch=${parsedGithub.branch} isFile=${parsedGithub.isFile} filePath="${parsedGithub.filePath || ""}" hasToken=${Boolean(accessToken)}`
+    );
 
     if (parsedGithub.isFile && parsedGithub.filePath) {
         if (/\.(md|markdown|txt)$/i.test(parsedGithub.filePath)) {
@@ -170,11 +187,11 @@ const resolveReadmeForGithubUrl = async (parsedGithub, accessToken = null) => {
                 { accessToken }
             );
             if (content && content.trim()) {
-                return {
-                    content,
-                    fileName: parsedGithub.filePath.split("/").pop() || "README.md"
-                };
+                const fileName = parsedGithub.filePath.split("/").pop() || "README.md";
+                console.log(`[README-FETCH] SUCCESS file=${fileName} chars=${content.length}`);
+                return { content, fileName };
             }
+            console.warn(`[README-FETCH] MISS raw file empty/not found for ${parsedGithub.filePath}`);
         } else {
             // Folder /tree/ URL: try README.md inside that folder
             const folderReadmePath = `${parsedGithub.filePath.replace(/\/+$/, "")}/README.md`;
@@ -186,11 +203,10 @@ const resolveReadmeForGithubUrl = async (parsedGithub, accessToken = null) => {
                 { accessToken }
             );
             if (content && content.trim()) {
-                return {
-                    content,
-                    fileName: "README.md"
-                };
+                console.log(`[README-FETCH] SUCCESS folder README=${folderReadmePath} chars=${content.length}`);
+                return { content, fileName: "README.md" };
             }
+            console.warn(`[README-FETCH] MISS folder README not found for ${folderReadmePath}`);
         }
         return { content: "", fileName: "" };
     }
@@ -201,11 +217,10 @@ const resolveReadmeForGithubUrl = async (parsedGithub, accessToken = null) => {
         { forceRefresh: true, accessToken }
     );
     if (content && content.trim()) {
-        return {
-            content,
-            fileName: "README.md"
-        };
+        console.log(`[README-FETCH] SUCCESS repo README chars=${content.length}`);
+        return { content, fileName: "README.md" };
     }
+    console.warn(`[README-FETCH] MISS no README resolved for ${parsedGithub.owner}/${parsedGithub.repositoryName}`);
     return { content: "", fileName: "" };
 };
 
@@ -231,12 +246,12 @@ const fetchExperimentReadme = async (req, res) => {
         }
 
         const accessToken = await getAdminGithubAccessToken(req);
-                const fetched = await resolveReadmeForGithubUrl(parsedGithub, accessToken);
+        const fetched = await resolveReadmeForGithubUrl(parsedGithub, accessToken);
         if (!fetched.content) {
             return res.status(200).json({
                 success: true,
                 found: false,
-                message: "No README found No README found at this GitHub URL. Please upload the README.md file manually.at this GitHub URL. Please upload the README.md file manually."
+                message: "No README found. Please upload the README.md file manually."
             });
         }
 
