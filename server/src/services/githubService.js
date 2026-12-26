@@ -261,11 +261,34 @@ const getRepositoryReadme = async (
         }
 
         if (status === 403 || status === 429) {
-            console.warn(`GitHub README rate limit for ${cacheKey}`);
-            return "";
+            console.warn(`GitHub README API rate limit (${status}) for ${cacheKey}, falling back to raw.githubusercontent.com`);
+        } else {
+            console.warn(`GitHub README fetch failed for ${cacheKey}: ${error.message}`);
         }
 
-        console.warn(`GitHub README fetch failed for ${cacheKey}: ${error.message}`);
+        // Fallback via GitHub's raw CDN (bypasses api.github.com 60 req/hr unauthenticated limit on shared hosts like Render).
+        const candidates = [
+            ["main", "README.md"],
+            ["master", "README.md"],
+            ["main", "readme.md"],
+            ["master", "readme.md"],
+            ["main", "Readme.md"],
+            ["master", "Readme.md"]
+        ];
+        for (const [branch, fileName] of candidates) {
+            const rawContent = await getRawMarkdownFile(cleanOwner, cleanRepo, branch, fileName, {
+                accessToken
+            });
+            if (rawContent && rawContent.trim()) {
+                const content = rawContent.slice(0, MAX_README_CHARS);
+                readmeCache.set(cacheKey, {
+                    content,
+                    expiresAt: Date.now() + README_CACHE_TTL
+                });
+                return content;
+            }
+        }
+
         return "";
     }
 };

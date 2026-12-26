@@ -1,9 +1,39 @@
 const Experiment = require("../models/Experiment");
+const AdminGitHub = require("../models/AdminGitHub");
 const { parseReadmeContent } = require("../services/readmeParser");
 const {
     getRepositoryReadme,
-    getRawMarkdownFile
+    getRawMarkdownFile,
+    decryptToken
 } = require("../services/githubService");
+
+const getAdminGithubAccessToken = async (req) => {
+    try {
+        if (req?.user?.role === "admin") {
+            const adminKey = req.user.username || "admin";
+            const doc = await AdminGitHub.findOne({ adminKey }).select(
+                "+githubAccessToken +githubAccounts.accessToken"
+            );
+            if (doc) {
+                const accounts = Array.isArray(doc.githubAccounts) ? doc.githubAccounts : [];
+                const primary =
+                    accounts.find((acc) => acc.isPrimary && acc.accessToken) ||
+                    accounts.find((acc) => acc.accessToken);
+                if (primary?.accessToken) {
+                    const decrypted = decryptToken(primary.accessToken);
+                    if (decrypted) return decrypted;
+                }
+                if (doc.githubAccessToken) {
+                    const decrypted = decryptToken(doc.githubAccessToken);
+                    if (decrypted) return decrypted;
+                }
+            }
+        }
+    } catch {
+        // Ignore lookup error and fall back to env token or raw CDN.
+    }
+    return process.env.GITHUB_TOKEN || null;
+};
 
 const normalizeExactRepoNames = (raw, primaryRepoName = "") => {
     const items = Array.isArray(raw)
@@ -125,7 +155,7 @@ const parseGithubUrl = (rawUrl, { requestedIsFile, requestedIsRepo } = {}) => {
     };
 };
 
-const resolveReadmeForGithubUrl = async (parsedGithub) => {
+const resolveReadmeForGithubUrl = async (parsedGithub, accessToken = null) => {
     if (!parsedGithub?.owner || !parsedGithub?.repositoryName) {
         return { content: "", fileName: "" };
     }
@@ -136,7 +166,8 @@ const resolveReadmeForGithubUrl = async (parsedGithub) => {
                 parsedGithub.owner,
                 parsedGithub.repositoryName,
                 parsedGithub.branch,
-                parsedGithub.filePath
+                parsedGithub.filePath,
+                { accessToken }
             );
             if (content && content.trim()) {
                 return {
@@ -151,7 +182,8 @@ const resolveReadmeForGithubUrl = async (parsedGithub) => {
                 parsedGithub.owner,
                 parsedGithub.repositoryName,
                 parsedGithub.branch,
-                folderReadmePath
+                folderReadmePath,
+                { accessToken }
             );
             if (content && content.trim()) {
                 return {
@@ -166,7 +198,7 @@ const resolveReadmeForGithubUrl = async (parsedGithub) => {
     const content = await getRepositoryReadme(
         parsedGithub.owner,
         parsedGithub.repositoryName,
-        { forceRefresh: true }
+        { forceRefresh: true, accessToken }
     );
     if (content && content.trim()) {
         return {
@@ -198,12 +230,13 @@ const fetchExperimentReadme = async (req, res) => {
             });
         }
 
-        const fetched = await resolveReadmeForGithubUrl(parsedGithub);
+        const accessToken = await getAdminGithubAccessToken(req);
+                const fetched = await resolveReadmeForGithubUrl(parsedGithub, accessToken);
         if (!fetched.content) {
             return res.status(200).json({
                 success: true,
                 found: false,
-                message: "No README found at this GitHub URL. Please upload the README.md file manually."
+                message: "No README found No README found at this GitHub URL. Please upload the README.md file manually.at this GitHub URL. Please upload the README.md file manually."
             });
         }
 
@@ -282,7 +315,8 @@ const createExperiment = async (req, res) => {
         let readmeSource = effectiveReadmeContent.trim() ? "manual" : "none";
 
         if (!effectiveReadmeContent.trim()) {
-            const fetched = await resolveReadmeForGithubUrl(parsedGithub);
+            const accessToken = await getAdminGithubAccessToken(req);
+                const fetched = await resolveReadmeForGithubUrl(parsedGithub, accessToken);
             if (fetched.content) {
                 effectiveReadmeContent = fetched.content;
                 effectiveReadmeFileName = fetched.fileName;
@@ -384,7 +418,8 @@ const updateExperiment = async (req, res) => {
             let effectiveReadmeFileName = readmeFileName || "";
 
             if (!effectiveReadmeContent.trim()) {
-                const fetched = await resolveReadmeForGithubUrl(parsedGithub);
+                const accessToken = await getAdminGithubAccessToken(req);
+                const fetched = await resolveReadmeForGithubUrl(parsedGithub, accessToken);
                 if (fetched.content) {
                     effectiveReadmeContent = fetched.content;
                     effectiveReadmeFileName = fetched.fileName;
