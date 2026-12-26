@@ -274,8 +274,6 @@ const googleAuthCallback = async (req, res) => {
             }
             if (!student.emailVerified) {
                 student.emailVerified = true;
-                student.emailVerificationTokenHash = undefined;
-                student.emailVerificationExpiresAt = undefined;
                 updated = true;
             }
             if (updated) {

@@ -11,8 +11,7 @@ import {
     Loader2,
     GitBranch,
     FileCheck,
-    BookOpen,
-    Mail
+    BookOpen
 } from "lucide-react";
 import ThemeToggle from "../components/ThemeToggle";
 import ReportBugButton from "../components/ReportBugButton";
@@ -76,7 +75,6 @@ function AdminLoginPage() {
     // Form states
     const [username, setUsername] = useState("");
     const [registerNumber, setRegisterNumber] = useState("");
-    const [email, setEmail] = useState("");
     const [studentName, setStudentName] = useState("");
     const [githubUsername, setGithubUsername] = useState("");
     const [password, setPassword] = useState("");
@@ -164,7 +162,6 @@ function AdminLoginPage() {
                         email: data.profile?.email || ""
                     });
                     setStudentName(data.profile?.studentName || "");
-                    setEmail(data.profile?.email || "");
                     setIsRegistering(true);
                     navigate("/", { replace: true });
                     return;
@@ -242,32 +239,14 @@ function AdminLoginPage() {
     };
 
     const validateForm = () => {
-        if (role === "admin") {
-            if (!username.trim()) return "Please enter your administrator username.";
-            if (!password) return "Please enter your password.";
-            return "";
-        }
-
-        if (isRegistering) {
-            if (!studentName.trim()) return "Student full name is required.";
-            if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-                return "Please enter a valid email address.";
-            }
-            if (password.length < 8) {
-                return "Password must be at least 8 characters long.";
-            }
-            return "";
-        }
-
-        if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-            return "Please enter a valid email address.";
-        }
+        if (!username.trim()) return "Please enter your administrator username.";
         if (!password) return "Please enter your password.";
         return "";
     };
 
     const handleSubmit = async (event) => {
         event.preventDefault();
+        if (role !== "admin") return;
 
         setError("");
         setMessage("");
@@ -292,33 +271,12 @@ function AdminLoginPage() {
         }, AUTH_REQUEST_TIMEOUT_MS);
 
         try {
-            let endpoint;
-            let payload;
-
-            if (role === "admin") {
-                endpoint = "/auth/login";
-                payload = { username: username.trim(), password };
-            } else if (isRegistering) {
-                endpoint = "/auth/student/register";
-                payload = {
-                    studentName: studentName.trim(),
-                    email: email.trim(),
-                    password
-                };
-            } else {
-                endpoint = "/auth/student/login";
-                payload = {
-                    email: email.trim(),
-                    password
-                };
-            }
-
-            const response = await fetch(`${API_URL}${endpoint}`, {
+            const response = await fetch(`${API_URL}/auth/login`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json"
                 },
-                body: JSON.stringify(payload),
+                body: JSON.stringify({ username: username.trim(), password }),
                 signal: controller.signal
             });
 
@@ -411,18 +369,14 @@ function AdminLoginPage() {
             ? "Administrator Sign In"
             : isCompletingGoogle
               ? "Complete Student Profile"
-              : isRegistering
-                ? "Create Student Account"
-                : "Student Sign In";
+              : "Student Sign In";
 
     const subheading =
         role === "admin"
             ? "Access course catalog management and experiment administration."
             : isCompletingGoogle
               ? "Your Google email is verified. Enter your college register number and GitHub username to finish."
-              : isRegistering
-                ? "Register with your college details to generate verified lab records."
-                : "Sign in with your verified email address to open your lab record workspace.";
+              : "Sign in with your Google account to open your lab record workspace.";
 
     const isServerWaking = serverStatus !== "ready";
     const showWakeupAnimation = (loading || googleLoading) && isServerWaking;
@@ -489,7 +443,7 @@ function AdminLoginPage() {
                     </div>
                     <ReportBugButton
                         role={role === "admin" ? "admin" : "guest"}
-                        reporterEmail={role === "student" ? email : ""}
+                        reporterEmail=""
                     />
                     <ThemeToggle />
                 </div>
@@ -649,10 +603,8 @@ function AdminLoginPage() {
                                     </button>
                                 </div>
                             </form>
-                        ) : (
-                        <>
-                        {role === "student" && (
-                            <>
+                        ) : role === "student" ? (
+                            <div className="auth-form">
                                 <button
                                     type="button"
                                     className={`google-auth-btn ${googleLoading && isServerWaking ? "is-loading" : ""}`}
@@ -667,99 +619,51 @@ function AdminLoginPage() {
                                     ) : (
                                         <>
                                             <GoogleMark />
-                                            <span>
-                                                {isRegistering
-                                                    ? "Sign up with Google"
-                                                    : "Continue with Google"}
-                                            </span>
+                                            <span>Continue with Google</span>
                                         </>
                                     )}
                                 </button>
-                                <div className="auth-or-divider" aria-hidden="true">
-                                    <span>or with email</span>
-                                </div>
-                            </>
-                        )}
 
+                                {error && (
+                                    <div role="alert" className="auth-alert auth-alert-error">
+                                        <AlertCircle size={16} />
+                                        <span>{error}</span>
+                                    </div>
+                                )}
+
+                                {message && (
+                                    <div role="status" className="auth-alert auth-alert-success">
+                                        <CheckCircle2 size={16} />
+                                        <div>
+                                            <div>{message}</div>
+                                        </div>
+                                    </div>
+                                )}
+
+                                <ServerWakeupStatus
+                                    isActive={showWakeupAnimation}
+                                    actionLabel="Connecting Google"
+                                />
+                            </div>
+                        ) : (
+                        <>
                         <form onSubmit={handleSubmit} className="auth-form" noValidate>
-                            {role === "admin" && (
-                                <div className="form-group">
-                                    <label htmlFor="admin-username">Username</label>
-                                    <input
-                                        id="admin-username"
-                                        type="text"
-                                        className="form-control"
-                                        value={username}
-                                        onChange={(e) => {
-                                            setUsername(e.target.value);
-                                            if (error) setError("");
-                                        }}
-                                        placeholder="Enter administrator username"
-                                        autoComplete="username"
-                                        required
-                                    />
-                                </div>
-                            )}
-
-                            {role === "student" && !isRegistering && (
-                                <div className="form-group">
-                                    <label htmlFor="student-login-email">Email Address</label>
-                                    <input
-                                        id="student-login-email"
-                                        type="email"
-                                        className="form-control"
-                                        value={email}
-                                        onChange={(e) => {
-                                            setEmail(e.target.value);
-                                            if (error) setError("");
-                                        }}
-                                        placeholder="student@college.edu"
-                                        autoComplete="email"
-                                        required
-                                    />
-                                </div>
-                            )}
-
-                            {role === "student" && isRegistering && (
-                                <>
-                                    <div className="form-group">
-                                        <label htmlFor="student-name">Full Name</label>
-                                        <input
-                                            id="student-name"
-                                            type="text"
-                                            className="form-control"
-                                            value={studentName}
-                                            onChange={(e) => {
-                                                setStudentName(e.target.value);
-                                                if (error) setError("");
-                                            }}
-                                            placeholder="Enter your full name"
-                                            autoComplete="name"
-                                            required
-                                        />
-                                    </div>
-
-                                    <div className="form-group">
-                                        <label htmlFor="student-reg-email">Email Address</label>
-                                        <input
-                                            id="student-reg-email"
-                                            type="email"
-                                            className="form-control"
-                                            value={email}
-                                            onChange={(e) => {
-                                                setEmail(e.target.value);
-                                                if (error) setError("");
-                                            }}
-                                            placeholder="student@college.edu"
-                                            autoComplete="email"
-                                            required
-                                        />
-                                        <span className="input-hint">
-                                            A verification link will be sent to this address. Register number and GitHub can be added inside the portal.
-                                        </span>
-                                    </div>
-                                </>
-                            )}
+                            <div className="form-group">
+                                <label htmlFor="admin-username">Username</label>
+                                <input
+                                    id="admin-username"
+                                    type="text"
+                                    className="form-control"
+                                    value={username}
+                                    onChange={(e) => {
+                                        setUsername(e.target.value);
+                                        if (error) setError("");
+                                    }}
+                                    placeholder="Enter administrator username"
+                                    autoComplete="username"
+                                    required
+                                />
+                            </div>
 
                             <div className="form-group">
                                 <label htmlFor="password">Password</label>
@@ -773,15 +677,8 @@ function AdminLoginPage() {
                                             setPassword(e.target.value);
                                             if (error) setError("");
                                         }}
-                                        placeholder={
-                                            isRegistering
-                                                ? "Minimum 8 characters"
-                                                : "Enter your password"
-                                        }
-                                        autoComplete={
-                                            isRegistering ? "new-password" : "current-password"
-                                        }
-                                        minLength={isRegistering ? 8 : undefined}
+                                        placeholder="Enter your password"
+                                        autoComplete="current-password"
                                         required
                                     />
                                     <button
@@ -812,24 +709,9 @@ function AdminLoginPage() {
                                 </div>
                             )}
 
-                            {role === "student" && isRegistering && !message && (
-                                <div className="auth-alert auth-alert-info">
-                                    <Mail size={16} />
-                                    <span>
-                                        Verify your email from your inbox after registering to activate sign-in.
-                                    </span>
-                                </div>
-                            )}
-
                             <ServerWakeupStatus
                                 isActive={showWakeupAnimation}
-                                actionLabel={
-                                    googleLoading
-                                        ? "Connecting Google"
-                                        : isRegistering
-                                          ? "Creating account"
-                                          : "Signing in"
-                                }
+                                actionLabel="Signing in"
                             />
 
                             <button
@@ -840,51 +722,23 @@ function AdminLoginPage() {
                                 {loading ? (
                                     <>
                                         <Loader2 size={16} className="animate-spin" />
-                                        <span>{isRegistering ? "Creating account..." : "Signing in..."}</span>
+                                        <span>Signing in...</span>
                                     </>
-                                ) : role === "admin" ? (
-                                    "Sign In as Admin"
-                                ) : isRegistering ? (
-                                    "Create Account"
                                 ) : (
-                                    "Sign In"
+                                    "Sign In as Admin"
                                 )}
                             </button>
                         </form>
 
                         <div className="auth-divider-row">
-                            {role === "student" ? (
-                                <>
-                                    <span>
-                                        {isRegistering
-                                            ? "Already have an account? "
-                                            : "New to RecordX? "}
-                                    </span>
-                                    <button
-                                        type="button"
-                                        className="auth-text-link"
-                                        disabled={loading || googleLoading}
-                                        onClick={() => {
-                                            setIsRegistering((prev) => !prev);
-                                            setError("");
-                                            setMessage("");
-                                            setPassword("");
-                                            setShowPassword(false);
-                                        }}
-                                    >
-                                        {isRegistering ? "Sign in" : "Create student account"}
-                                    </button>
-                                </>
-                            ) : (
-                                <button
-                                    type="button"
-                                    className="auth-text-link"
-                                    disabled={loading}
-                                    onClick={() => selectRole("student")}
-                                >
-                                    Return to student sign in
-                                </button>
-                            )}
+                            <button
+                                type="button"
+                                className="auth-text-link"
+                                disabled={loading}
+                                onClick={() => selectRole("student")}
+                            >
+                                Return to student sign in
+                            </button>
                         </div>
                         </>
                         )}

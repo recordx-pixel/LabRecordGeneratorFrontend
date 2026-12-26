@@ -106,41 +106,6 @@ const adminLoginLimiter = createRateLimiter({
     }
 });
 
-const studentLoginAccountLimiter = createRateLimiter({
-    name: "student-login-account",
-    windowMs: 15 * 60 * 1000,
-    max: 15,
-    message: "Too many failed login attempts for this account.",
-    skipSuccessfulRequests: true,
-    keyGenerator: (req) => {
-        const email = String(req.body?.email || "").trim().toLowerCase();
-        return `${getClientIp(req)}:${email || "anon"}`;
-    }
-});
-
-const studentLoginIpLimiter = createRateLimiter({
-    name: "student-login-ip",
-    windowMs: 15 * 60 * 1000,
-    max: 60,
-    message: "Too many login attempts from this network.",
-    skipSuccessfulRequests: true
-});
-
-// Strict sign-up limiter to prevent spam and email quota abuse.
-const studentRegisterLimiter = createRateLimiter({
-    name: "student-register",
-    windowMs: 15 * 60 * 1000,
-    max: 10,
-    message: "Too many sign-up attempts from this network."
-});
-
-const verifyEmailLimiter = createRateLimiter({
-    name: "verify-email",
-    windowMs: 15 * 60 * 1000,
-    max: 20,
-    message: "Too many verification requests."
-});
-
 const googleAuthLimiter = createRateLimiter({
     name: "google-auth",
     windowMs: 15 * 60 * 1000,
@@ -165,10 +130,6 @@ const subjectRequestLimiter = createRateLimiter({
 module.exports = {
     createRateLimiter,
     adminLoginLimiter,
-    studentLoginAccountLimiter,
-    studentLoginIpLimiter,
-    studentRegisterLimiter,
-    verifyEmailLimiter,
     googleAuthLimiter,
     bugReportLimiter,
     subjectRequestLimiter

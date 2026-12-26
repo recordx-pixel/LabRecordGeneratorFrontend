@@ -116,16 +116,6 @@ const studentSchema = new mongoose.Schema(
             default: false
         },
 
-        emailVerificationTokenHash: {
-            type: String,
-            select: false
-        },
-
-        emailVerificationExpiresAt: {
-            type: Date,
-            select: false
-        },
-
         passwordHash: {
             type: String,
             select: false

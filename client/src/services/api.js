@@ -152,19 +152,6 @@ export const deleteSubjectRequest = async (requestId) => {
     return data;
 };
 
-export const verifyEmail = async (token) => {
-    const response = await fetch(
-        `${BASE_URL}/auth/student/verify-email?token=${encodeURIComponent(token)}`
-    );
-    const data = await response.json();
-
-    if (!response.ok || !data.success) {
-        throw new Error(data.message || "Verification failed");
-    }
-
-    return data;
-};
-
 export const getGoogleAuthUrl = async () => {
     const response = await fetch(`${BASE_URL}/auth/student/google/start`);
     const data = await response.json();

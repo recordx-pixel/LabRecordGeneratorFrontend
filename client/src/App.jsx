@@ -10,7 +10,6 @@ import {
 import AdminPage from "./pages/AdminPage";
 import AdminLoginPage from "./pages/AdminLoginPage";
 import StudentPage from "./pages/StudentPage";
-import VerifyEmailPage from "./pages/VerifyEmailPage";
 import ProtectedAdminRoute from "./components/ProtectedAdminRoute";
 import ProtectedStudentRoute from "./components/ProtectedStudentRoute";
 
@@ -35,10 +34,10 @@ function App() {
                             element={<AdminLoginPage />}
                         />
 
-                        {/* Email verification endpoint for students */}
+                        {/* Legacy email verification route redirects to login */}
                         <Route
                             path="/verify-email"
-                            element={<VerifyEmailPage />}
+                            element={<Navigate to="/" replace />}
                         />
 
                         {/* Protected student record portal */}
