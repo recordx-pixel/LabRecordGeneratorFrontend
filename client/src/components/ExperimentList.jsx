@@ -11,7 +11,8 @@ import {
     Edit2,
     Trash2,
     ExternalLink,
-    GitFork
+    GitFork,
+    FileText
 } from "lucide-react";
 
 export default function ExperimentList({
@@ -29,9 +30,6 @@ export default function ExperimentList({
     const [showForm, setShowForm] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
     const [repoFilter, setRepoFilter] = useState("all"); // "all" | "linked" | "unlinked"
-    const [addingKeywordForId, setAddingKeywordForId] = useState(null);
-    const [inlineKeywordValue, setInlineKeywordValue] = useState("");
-    const [savingKeywordId, setSavingKeywordId] = useState(null);
 
     if (!selectedSubject) {
         return (
@@ -68,47 +66,6 @@ export default function ExperimentList({
         setShowForm(true);
     };
 
-    const handleInlineAddKeyword = async (exp) => {
-        const incoming = inlineKeywordValue
-            .split(",")
-            .map((s) => s.trim().toLowerCase())
-            .filter(Boolean);
-        if (incoming.length === 0) {
-            setAddingKeywordForId(null);
-            setInlineKeywordValue("");
-            return;
-        }
-        const merged = Array.from(new Set([...(exp.keywords || []), ...incoming])).slice(0, 25);
-        try {
-            setSavingKeywordId(exp._id);
-            await onUpdateExperiment(exp._id, {
-                experimentNumber: exp.experimentNumber,
-                experimentTitle: exp.experimentTitle,
-                githubUrl: exp.githubUrl,
-                keywords: merged
-            });
-            setAddingKeywordForId(null);
-            setInlineKeywordValue("");
-        } finally {
-            setSavingKeywordId(null);
-        }
-    };
-
-    const handleInlineDeleteKeyword = async (exp, keywordToRemove) => {
-        const remaining = (exp.keywords || []).filter((kw) => kw !== keywordToRemove);
-        try {
-            setSavingKeywordId(exp._id);
-            await onUpdateExperiment(exp._id, {
-                experimentNumber: exp.experimentNumber,
-                experimentTitle: exp.experimentTitle,
-                githubUrl: exp.githubUrl,
-                keywords: remaining
-            });
-        } finally {
-            setSavingKeywordId(null);
-        }
-    };
-
     const filteredExperiments = (experiments || []).filter((exp) => {
         const hasUrl = Boolean(exp.githubUrl && exp.githubUrl.trim());
         if (repoFilter === "linked" && !hasUrl) return false;
@@ -120,7 +77,7 @@ export default function ExperimentList({
             (exp.experimentTitle || "").toLowerCase().includes(q) ||
             (exp.repositoryName || "").toLowerCase().includes(q) ||
             (exp.githubUrl || "").toLowerCase().includes(q) ||
-            (exp.keywords || []).some((kw) => kw.toLowerCase().includes(q)) ||
+            (exp.readmeFileName || "").toLowerCase().includes(q) ||
             String(exp.experimentNumber || "").includes(q)
         );
     });
@@ -252,7 +209,7 @@ export default function ExperimentList({
                                     <th className="col-w-num">No.</th>
                                     <th>Experiment Title</th>
                                     <th className="col-w-repo">Repository</th>
-                                    <th className="col-w-repo">Match Keywords</th>
+                                    <th className="col-w-status">README</th>
                                     <th className="col-right col-w-actions-md">
                                         Actions
                                     </th>
@@ -261,8 +218,7 @@ export default function ExperimentList({
                             <tbody>
                                 {filteredExperiments.map((exp) => {
                                     const num = String(exp.experimentNumber).padStart(2, "0");
-                                    const expKeywords = Array.isArray(exp.keywords) ? exp.keywords : [];
-                                    const isSavingKw = savingKeywordId === exp._id;
+                                    const hasReadme = Boolean(exp.readmeContent && exp.readmeContent.trim());
                                     return (
                                         <tr key={exp._id}>
                                             <td data-label="No.">
@@ -294,80 +250,28 @@ export default function ExperimentList({
                                                     <span className="text-muted">—</span>
                                                 )}
                                             </td>
-                                            <td data-label="Keywords">
-                                                <div className="table-keywords-cell">
-                                                    {expKeywords.map((kw) => (
-                                                        <span key={kw} className="keyword-chip keyword-chip-sm">
-                                                            <span>{kw}</span>
-                                                            <button
-                                                                type="button"
-                                                                className="keyword-chip-remove"
-                                                                disabled={isSavingKw}
-                                                                onClick={() => handleInlineDeleteKeyword(exp, kw)}
-                                                                aria-label={`Delete keyword ${kw}`}
-                                                                title={`Delete ${kw}`}
-                                                            >
-                                                                <X size={10} />
-                                                            </button>
-                                                        </span>
-                                                    ))}
-
-                                                    {addingKeywordForId === exp._id ? (
-                                                        <div className="inline-kw-editor">
-                                                            <input
-                                                                type="text"
-                                                                className="table-input inline-kw-input"
-                                                                value={inlineKeywordValue}
-                                                                onChange={(e) => setInlineKeywordValue(e.target.value)}
-                                                                onKeyDown={(e) => {
-                                                                    if (e.key === "Enter") {
-                                                                        e.preventDefault();
-                                                                        handleInlineAddKeyword(exp);
-                                                                    } else if (e.key === "Escape") {
-                                                                        setAddingKeywordForId(null);
-                                                                        setInlineKeywordValue("");
-                                                                    }
-                                                                }}
-                                                                placeholder="kw1, kw2..."
-                                                                aria-label={`Add keywords for ${exp.experimentTitle}`}
-                                                                autoFocus
-                                                            />
-                                                            <button
-                                                                type="button"
-                                                                className="btn btn-primary btn-xs"
-                                                                disabled={isSavingKw}
-                                                                onClick={() => handleInlineAddKeyword(exp)}
-                                                            >
-                                                                Add
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                className="btn btn-ghost btn-xs"
-                                                                onClick={() => {
-                                                                    setAddingKeywordForId(null);
-                                                                    setInlineKeywordValue("");
-                                                                }}
-                                                                aria-label="Cancel adding keyword"
-                                                            >
-                                                                <X size={12} />
-                                                            </button>
-                                                        </div>
-                                                    ) : (
-                                                        <button
-                                                            type="button"
-                                                            className="btn btn-ghost btn-xs btn-add-kw"
-                                                            disabled={isSavingKw}
-                                                            onClick={() => {
-                                                                setAddingKeywordForId(exp._id);
-                                                                setInlineKeywordValue("");
-                                                            }}
-                                                            title="Add match keyword"
-                                                        >
-                                                            <Plus size={11} />
-                                                            <span>Keyword</span>
-                                                        </button>
-                                                    )}
-                                                </div>
+                                            <td data-label="README">
+                                                {hasReadme ? (
+                                                    <span
+                                                        className="badge badge-primary"
+                                                        title={exp.readmeFileName || "README.md uploaded"}
+                                                    >
+                                                        <FileText size={11} />
+                                                        <span>{exp.readmeFileName || "Uploaded"}</span>
+                                                    </span>
+                                                ) : (
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-outline btn-xs"
+                                                        onClick={() => {
+                                                            setEditingExperiment(exp);
+                                                            setShowForm(true);
+                                                        }}
+                                                        title="No README stored — click to upload manually"
+                                                    >
+                                                        <span>Add README</span>
+                                                    </button>
+                                                )}
                                             </td>
                                             <td data-label="Actions" className="col-right">
                                                 <div className="table-actions">

@@ -285,6 +285,21 @@ export const getExperiments = async (subjectId) => {
     return data.experiments;
 };
 
+export const fetchExperimentReadmeFromUrl = async (githubUrl, { isRepo, isFile } = {}) => {
+    const response = await fetch(`${BASE_URL}/experiments/fetch-readme`, {
+        method: "POST",
+        headers: getAdminHeaders(true),
+        body: JSON.stringify({ githubUrl, isRepo, isFile })
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to fetch README from GitHub");
+    }
+
+    return data;
+};
+
 export const createExperiment = async (subjectId, experimentData) => {
     const response = await fetch(
         `${BASE_URL}/subjects/${subjectId}/experiments`,

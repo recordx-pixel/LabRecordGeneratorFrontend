@@ -2,6 +2,7 @@ const express = require("express");
 
 const {
     getExperimentsBySubject,
+    fetchExperimentReadme,
     createExperiment,
     updateExperiment,
     deleteExperiment
@@ -15,6 +16,12 @@ const router = express.Router();
 router.get("/subjects/:subjectId/experiments", getExperimentsBySubject);
 
 // Admin only: experiment management
+router.post(
+    "/experiments/fetch-readme",
+    requireAdmin,
+    fetchExperimentReadme
+);
+
 router.post(
     "/subjects/:subjectId/experiments",
     requireAdmin,

@@ -47,7 +47,23 @@ const experimentSchema = new mongoose.Schema(
             trim: true
         },
 
-        keywords: {
+        readmeContent: {
+            type: String,
+            default: ""
+        },
+
+        readmeFileName: {
+            type: String,
+            default: "",
+            trim: true
+        },
+
+        readmeHeadings: {
+            type: [String],
+            default: []
+        },
+
+        readmeTokens: {
             type: [String],
             default: []
         }

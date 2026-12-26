@@ -1,11 +1,14 @@
-import React, { useEffect, useState } from "react";
-import { Plus, Check, X, FolderGit2, FileText } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Plus, Check, X, FolderGit2, FileText, Upload, Trash2, RefreshCw } from "lucide-react";
+import { fetchExperimentReadmeFromUrl } from "../services/api";
 
 function detectFileUrl(url) {
     return /^https?:\/\/(www\.)?github\.com\/[^/]+\/[^/]+\/(blob|tree)\/[^/]+/i.test(
         String(url || "").trim()
     );
 }
+
+const MAX_README_FILE_BYTES = 512 * 1024;
 
 export default function ExperimentFormModal({
     isOpen,
@@ -14,10 +17,15 @@ export default function ExperimentFormModal({
     initialData = null,
     isLoading = false
 }) {
+    const fileInputRef = useRef(null);
     const [experimentNumber, setExperimentNumber] = useState("");
     const [experimentTitle, setExperimentTitle] = useState("");
     const [githubUrl, setGithubUrl] = useState("");
     const [targetType, setTargetType] = useState("repo"); // "repo" | "file"
+    const [readmeContent, setReadmeContent] = useState("");
+    const [readmeFileName, setReadmeFileName] = useState("");
+    const [readmeWarning, setReadmeWarning] = useState("");
+    const [fetchingReadme, setFetchingReadme] = useState(false);
     const [error, setError] = useState("");
 
     const isEditMode = Boolean(initialData && initialData._id);
@@ -32,16 +40,75 @@ export default function ExperimentFormModal({
                     ? initialData.isFile
                     : detectFileUrl(initialData.githubUrl);
             setTargetType(inferredFile ? "file" : "repo");
+            setReadmeContent(initialData.readmeContent || "");
+            setReadmeFileName(initialData.readmeFileName || "");
         } else {
             setExperimentNumber("");
             setExperimentTitle("");
             setGithubUrl("");
             setTargetType("repo");
+            setReadmeContent("");
+            setReadmeFileName("");
         }
+        setReadmeWarning("");
         setError("");
     }, [initialData, isOpen]);
 
     if (!isOpen) return null;
+
+    const handleReadmeFileChange = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        setError("");
+        if (file.size > MAX_README_FILE_BYTES) {
+            setError("README file is too large (maximum 512 KB).");
+            e.target.value = "";
+            return;
+        }
+        try {
+            const text = await file.text();
+            setReadmeContent(text);
+            setReadmeFileName(file.name);
+            setReadmeWarning("");
+        } catch {
+            setError("Unable to read the selected README file.");
+        } finally {
+            e.target.value = "";
+        }
+    };
+
+    const handleFetchReadme = async () => {
+        const url = githubUrl.trim();
+        if (!url || !/^https?:\/\//i.test(url)) {
+            setError("Enter a valid GitHub URL first.");
+            return;
+        }
+        setError("");
+        setReadmeWarning("");
+        setFetchingReadme(true);
+        try {
+            const result = await fetchExperimentReadmeFromUrl(url, {
+                isRepo: targetType === "repo",
+                isFile: targetType === "file"
+            });
+            if (result.found) {
+                setReadmeContent(result.readmeContent || "");
+                setReadmeFileName(result.readmeFileName || "README.md");
+            } else {
+                setReadmeWarning(
+                    result.message ||
+                        "No README found at this GitHub URL. Please upload README.md manually."
+                );
+            }
+        } catch (err) {
+            setReadmeWarning(
+                err.message ||
+                    "Could not fetch README from GitHub. Please upload README.md manually."
+            );
+        } finally {
+            setFetchingReadme(false);
+        }
+    };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -61,7 +128,7 @@ export default function ExperimentFormModal({
         }
         if (targetType === "repo" && urlIsFile) {
             setError(
-                "Switch Link Type to \"File in Repo (.md)\" for /blob/ or /tree/ URLs, or enter a repository root URL."
+                'Switch Link Type to "File in Repo (.md)" for /blob/ or /tree/ URLs, or enter a repository root URL.'
             );
             return;
         }
@@ -72,7 +139,9 @@ export default function ExperimentFormModal({
                 experimentTitle: experimentTitle.trim(),
                 githubUrl: url,
                 isRepo: targetType === "repo",
-                isFile: targetType === "file"
+                isFile: targetType === "file",
+                readmeContent,
+                readmeFileName: readmeContent ? readmeFileName || "README.md" : ""
             });
             onClose();
         } catch (err) {
@@ -177,6 +246,63 @@ export default function ExperimentFormModal({
                                 }
                                 required
                             />
+                        </div>
+
+                        <div className="form-group">
+                            <label htmlFor="modalExpReadme">Reference README File (optional)</label>
+                            <div className="readme-upload-row">
+                                <input
+                                    ref={fileInputRef}
+                                    id="modalExpReadme"
+                                    type="file"
+                                    accept=".md,.markdown,.txt,text/markdown,text/plain"
+                                    onChange={handleReadmeFileChange}
+                                    className="sr-only"
+                                />
+                                <button
+                                    type="button"
+                                    className="btn btn-outline btn-sm"
+                                    onClick={handleFetchReadme}
+                                    disabled={fetchingReadme || !githubUrl.trim()}
+                                >
+                                    <RefreshCw size={14} className={fetchingReadme ? "animate-spin" : ""} />
+                                    <span>{fetchingReadme ? "Fetching..." : "Fetch"}</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => fileInputRef.current?.click()}
+                                >
+                                    <Upload size={14} />
+                                    <span>{readmeContent ? "Replace .md" : "Upload README.md"}</span>
+                                </button>
+                                {readmeContent && (
+                                    <div className="readme-upload-status">
+                                        <span className="badge badge-primary">
+                                            <FileText size={12} />
+                                            <span>{readmeFileName || "README.md"}</span>
+                                        </span>
+                                        <button
+                                            type="button"
+                                            className="btn-icon danger"
+                                            onClick={() => {
+                                                setReadmeContent("");
+                                                setReadmeFileName("");
+                                                setReadmeWarning("");
+                                                if (fileInputRef.current) fileInputRef.current.value = "";
+                                            }}
+                                            aria-label="Remove uploaded README"
+                                        >
+                                            <Trash2 size={13} />
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                            {readmeWarning && (
+                                <div className="form-error" style={{ marginTop: "0.45rem", marginBottom: 0 }}>
+                                    {readmeWarning}
+                                </div>
+                            )}
                         </div>
                     </div>
 

@@ -354,9 +354,61 @@ const getRepositoryMarkdownFiles = async (
     }
 };
 
+const getRawMarkdownFile = async (
+    owner,
+    repoName,
+    branch,
+    filePath,
+    { accessToken = null } = {}
+) => {
+    const cleanOwner = String(owner || "").trim();
+    const cleanRepo = String(repoName || "").trim();
+    const cleanBranch = String(branch || "main").trim() || "main";
+    const cleanPath = String(filePath || "").replace(/^\/+/, "").trim();
+    if (!cleanOwner || !cleanRepo || !cleanPath) return "";
+
+    const encodedPath = cleanPath
+        .split("/")
+        .filter(Boolean)
+        .map((segment) => encodeURIComponent(segment))
+        .join("/");
+
+    const headers = {
+        "User-Agent": "RecordX-App"
+    };
+    if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
+    }
+
+    try {
+        const response = await axios.get(
+            `https://raw.githubusercontent.com/${encodeURIComponent(cleanOwner)}/${encodeURIComponent(cleanRepo)}/${encodeURIComponent(cleanBranch)}/${encodedPath}`,
+            {
+                headers,
+                timeout: 6000,
+                responseType: "text",
+                transformResponse: [(data) => data]
+            }
+        );
+
+        const raw =
+            typeof response.data === "string"
+                ? response.data
+                : String(response.data || "");
+        return raw.slice(0, MAX_README_CHARS);
+    } catch (error) {
+        const status = error.response?.status;
+        if (status !== 404) {
+            console.warn(`GitHub raw file fetch failed for ${cleanOwner}/${cleanRepo}/${cleanPath}: ${error.message}`);
+        }
+        return "";
+    }
+};
+
 module.exports = {
     getUserRepositories,
     getRepositoryReadme,
+    getRawMarkdownFile,
     getRepositoryMarkdownFiles,
     clearUserRepositoryCache,
     encryptToken,

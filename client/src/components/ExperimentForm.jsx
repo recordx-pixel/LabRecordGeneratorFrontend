@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react";
-import { Plus, Check, X, AlertCircle, Tag, FolderGit2, FileText } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Plus, Check, X, AlertCircle, FolderGit2, FileText, Upload, Trash2, RefreshCw } from "lucide-react";
+import { fetchExperimentReadmeFromUrl } from "../services/api";
 
 function detectFileUrl(url) {
     return /^https?:\/\/(www\.)?github\.com\/[^/]+\/[^/]+\/(blob|tree)\/[^/]+/i.test(
@@ -7,20 +8,7 @@ function detectFileUrl(url) {
     );
 }
 
-function parseKeywordList(raw) {
-    const items = Array.isArray(raw) ? raw : String(raw || "").split(",");
-    const seen = new Set();
-    const result = [];
-    for (const item of items) {
-        const cleaned = String(item || "").trim().toLowerCase().slice(0, 60);
-        if (cleaned && !seen.has(cleaned)) {
-            seen.add(cleaned);
-            result.push(cleaned);
-            if (result.length >= 25) break;
-        }
-    }
-    return result;
-}
+const MAX_README_FILE_BYTES = 512 * 1024; // 512 KB
 
 export default function ExperimentForm({
     editingExperiment,
@@ -28,14 +16,17 @@ export default function ExperimentForm({
     onCancel,
     isLoading
 }) {
+    const fileInputRef = useRef(null);
     const [experimentNumber, setExperimentNumber] = useState("");
     const [experimentTitle, setExperimentTitle] = useState("");
     const [githubUrl, setGithubUrl] = useState("");
     const [targetType, setTargetType] = useState("repo"); // "repo" | "file"
-    const [keywords, setKeywords] = useState([]);
-    const [keywordInput, setKeywordInput] = useState("");
-    const [editingChipIndex, setEditingChipIndex] = useState(null);
-    const [editingChipValue, setEditingChipValue] = useState("");
+    const [readmeContent, setReadmeContent] = useState("");
+    const [readmeFileName, setReadmeFileName] = useState("");
+    const [readmeHeadingCount, setReadmeHeadingCount] = useState(0);
+    const [readmeStatus, setReadmeStatus] = useState(""); // "" | "fetched" | "manual" | "missing"
+    const [readmeWarning, setReadmeWarning] = useState("");
+    const [fetchingReadme, setFetchingReadme] = useState(false);
     const [error, setError] = useState("");
 
     const isEditing = Boolean(editingExperiment && editingExperiment._id);
@@ -50,56 +41,97 @@ export default function ExperimentForm({
                     ? editingExperiment.isFile
                     : detectFileUrl(editingExperiment.githubUrl);
             setTargetType(inferredFile ? "file" : "repo");
-            setKeywords(parseKeywordList(editingExperiment.keywords || []));
+            setReadmeContent(editingExperiment.readmeContent || "");
+            setReadmeFileName(editingExperiment.readmeFileName || "");
+            setReadmeHeadingCount(
+                Array.isArray(editingExperiment.readmeHeadings)
+                    ? editingExperiment.readmeHeadings.length
+                    : 0
+            );
         } else {
             setExperimentNumber("");
             setExperimentTitle("");
             setGithubUrl("");
             setTargetType("repo");
-            setKeywords([]);
+            setReadmeContent("");
+            setReadmeFileName("");
+            setReadmeHeadingCount(0);
         }
-        setKeywordInput("");
-        setEditingChipIndex(null);
-        setEditingChipValue("");
+        setReadmeStatus(editingExperiment?.readmeContent ? "manual" : "");
+        setReadmeWarning("");
         setError("");
     }, [editingExperiment]);
 
-    const addKeywordsFromInput = (raw = keywordInput) => {
-        const parsed = parseKeywordList([...keywords, ...parseKeywordList(raw)]);
-        setKeywords(parsed);
-        setKeywordInput("");
-    };
+    const handleReadmeFileChange = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        setError("");
 
-    const handleKeywordKeyDown = (e) => {
-        if (e.key === "Enter" || e.key === ",") {
-            e.preventDefault();
-            if (keywordInput.trim()) {
-                addKeywordsFromInput();
-            }
-        } else if (e.key === "Backspace" && !keywordInput && keywords.length > 0) {
-            setKeywords((prev) => prev.slice(0, -1));
-        }
-    };
-
-    const handleRemoveKeyword = (idx) => {
-        setKeywords((prev) => prev.filter((_, i) => i !== idx));
-        if (editingChipIndex === idx) {
-            setEditingChipIndex(null);
-            setEditingChipValue("");
-        }
-    };
-
-    const handleSaveEditedChip = (idx) => {
-        const cleaned = editingChipValue.trim().toLowerCase().slice(0, 60);
-        if (!cleaned) {
-            handleRemoveKeyword(idx);
+        if (file.size > MAX_README_FILE_BYTES) {
+            setError("README file is too large (maximum 512 KB).");
+            e.target.value = "";
             return;
         }
-        setKeywords((prev) =>
-            parseKeywordList(prev.map((kw, i) => (i === idx ? cleaned : kw)))
-        );
-        setEditingChipIndex(null);
-        setEditingChipValue("");
+
+        try {
+            const text = await file.text();
+            setReadmeContent(text);
+            setReadmeFileName(file.name);
+            const headings = text.split(/\r?\n/).filter((line) => /^#{1,6}\s+/.test(line)).length;
+            setReadmeHeadingCount(headings);
+            setReadmeStatus("manual");
+            setReadmeWarning("");
+        } catch {
+            setError("Unable to read the selected README file.");
+        } finally {
+            e.target.value = "";
+        }
+    };
+
+    const handleClearReadme = () => {
+        setReadmeContent("");
+        setReadmeFileName("");
+        setReadmeHeadingCount(0);
+        setReadmeStatus("");
+        setReadmeWarning("");
+        if (fileInputRef.current) fileInputRef.current.value = "";
+    };
+
+    const handleFetchReadmeFromGithub = async () => {
+        const url = githubUrl.trim();
+        if (!url || !/^https?:\/\//i.test(url)) {
+            setError("Enter a valid GitHub URL first to fetch its README.");
+            return;
+        }
+        setError("");
+        setReadmeWarning("");
+        setFetchingReadme(true);
+        try {
+            const result = await fetchExperimentReadmeFromUrl(url, {
+                isRepo: targetType === "repo",
+                isFile: targetType === "file"
+            });
+            if (result.found) {
+                setReadmeContent(result.readmeContent || "");
+                setReadmeFileName(result.readmeFileName || "README.md");
+                setReadmeHeadingCount(result.headingCount || 0);
+                setReadmeStatus("fetched");
+            } else {
+                setReadmeStatus("missing");
+                setReadmeWarning(
+                    result.message ||
+                        "No README found at this GitHub URL. Please upload README.md manually."
+                );
+            }
+        } catch (err) {
+            setReadmeStatus("missing");
+            setReadmeWarning(
+                err.message ||
+                    "Could not fetch README from GitHub. Please upload README.md manually."
+            );
+        } finally {
+            setFetchingReadme(false);
+        }
     };
 
     const handleSubmit = async (e) => {
@@ -131,15 +163,10 @@ export default function ExperimentForm({
         }
         if (targetType === "repo" && urlIsFile) {
             setError(
-                "Switch Target Type to \"File in Repo (.md)\" for /blob/ or /tree/ links, or enter the root repository URL."
+                'Switch Link Type to "File in Repo (.md)" for /blob/ or /tree/ links, or enter the root repository URL.'
             );
             return;
         }
-
-        // Include any un-committed text in the keyword input box on submit
-        const finalKeywords = keywordInput.trim()
-            ? parseKeywordList([...keywords, ...parseKeywordList(keywordInput)])
-            : keywords;
 
         try {
             await onSubmit({
@@ -148,7 +175,8 @@ export default function ExperimentForm({
                 githubUrl: url,
                 isRepo: targetType === "repo",
                 isFile: targetType === "file",
-                keywords: finalKeywords
+                readmeContent,
+                readmeFileName: readmeContent ? readmeFileName || "README.md" : ""
             });
 
             if (!isEditing) {
@@ -156,8 +184,7 @@ export default function ExperimentForm({
                 setExperimentTitle("");
                 setGithubUrl("");
                 setTargetType("repo");
-                setKeywords([]);
-                setKeywordInput("");
+                handleClearReadme();
             }
         } catch (err) {
             setError(err.message || "Failed to save experiment.");
@@ -282,114 +309,107 @@ export default function ExperimentForm({
                         <span className="input-hint">
                             {targetType === "file"
                                 ? "Matches this experiment to the corresponding .md file inside the student's repository."
-                                : "Matches this experiment to a dedicated student repository by name, keywords, or README."}
+                                : "Matches this experiment to a dedicated student repository by name or uploaded README analysis."}
                         </span>
                     </div>
 
                     <div className="form-group span-full">
-                        <label htmlFor="expKeywords">
-                            <Tag size={13} className="input-icon" /> Repo Match Keywords (optional)
+                        <label htmlFor="expReadmeFile">
+                            <FileText size={13} className="input-icon" /> Reference README File (optional — powers README analysis)
                         </label>
-                        <div className="keyword-input-row">
+                        <div className="readme-upload-row">
                             <input
-                                id="expKeywords"
-                                type="text"
-                                className="form-control"
-                                value={keywordInput}
-                                onChange={(e) => setKeywordInput(e.target.value)}
-                                onKeyDown={handleKeywordKeyDown}
-                                placeholder="Type keywords (e.g. er-diagram, entity relationship, exp1) and press Enter"
+                                ref={fileInputRef}
+                                id="expReadmeFile"
+                                type="file"
+                                accept=".md,.markdown,.txt,text/markdown,text/plain"
+                                onChange={handleReadmeFileChange}
+                                className="sr-only"
                             />
                             <button
                                 type="button"
-                                className="btn btn-secondary btn-md"
-                                onClick={() => addKeywordsFromInput()}
-                                disabled={!keywordInput.trim() || keywords.length >= 25}
+                                className="btn btn-outline btn-sm"
+                                onClick={handleFetchReadmeFromGithub}
+                                disabled={fetchingReadme || !githubUrl.trim()}
                             >
-                                <Plus size={14} />
-                                <span>Add</span>
+                                <RefreshCw size={14} className={fetchingReadme ? "animate-spin" : ""} />
+                                <span>{fetchingReadme ? "Fetching..." : "Fetch from GitHub"}</span>
                             </button>
-                        </div>
 
-                        {keywords.length > 0 && (
-                            <div className="keyword-chips-wrap" aria-label="Configured keywords">
-                                {keywords.map((kw, idx) =>
-                                    editingChipIndex === idx ? (
-                                        <span key={`${kw}-${idx}`} className="keyword-chip-edit">
-                                            <input
-                                                type="text"
-                                                className="keyword-chip-input"
-                                                value={editingChipValue}
-                                                onChange={(e) => setEditingChipValue(e.target.value)}
-                                                onKeyDown={(e) => {
-                                                    if (e.key === "Enter") {
-                                                        e.preventDefault();
-                                                        handleSaveEditedChip(idx);
-                                                    } else if (e.key === "Escape") {
-                                                        setEditingChipIndex(null);
-                                                    }
-                                                }}
-                                                onBlur={() => handleSaveEditedChip(idx)}
-                                                aria-label={`Edit keyword ${kw}`}
-                                                autoFocus
-                                            />
-                                        </span>
-                                    ) : (
-                                        <span key={kw} className="keyword-chip">
-                                            <button
-                                                type="button"
-                                                className="keyword-chip-text"
-                                                onClick={() => {
-                                                    setEditingChipIndex(idx);
-                                                    setEditingChipValue(kw);
-                                                }}
-                                                title="Click to edit keyword"
-                                            >
-                                                {kw}
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className="keyword-chip-remove"
-                                                onClick={() => handleRemoveKeyword(idx)}
-                                                aria-label={`Remove keyword ${kw}`}
-                                                title={`Remove ${kw}`}
-                                            >
-                                                <X size={11} />
-                                            </button>
-                                        </span>
-                                    )
-                                )}
+                            <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => fileInputRef.current?.click()}
+                            >
+                                <Upload size={14} />
+                                <span>{readmeContent ? "Replace README (.md)" : "Upload README (.md)"}</span>
+                            </button>
+
+                            {readmeContent ? (
+                                <div className="readme-upload-status">
+                                    <span className="badge badge-primary">
+                                        <FileText size={12} />
+                                        <span>{readmeFileName || "README.md"}</span>
+                                    </span>
+                                    {readmeStatus === "fetched" && (
+                                        <span className="badge badge-success">Fetched</span>
+                                    )}
+                                    <span className="text-muted meta-text-xs tabular-nums">
+                                        {readmeContent.length.toLocaleString()} chars
+                                        {readmeHeadingCount > 0 ? ` · ${readmeHeadingCount} headings` : ""}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        className="btn-icon danger"
+                                        onClick={handleClearReadme}
+                                        title="Remove uploaded README"
+                                        aria-label="Remove uploaded README"
+                                    >
+                                        <Trash2 size={13} />
+                                    </button>
+                                </div>
+                            ) : (
+                                <span className="text-muted meta-text-xs">
+                                    Auto-fetched on save if available; upload manually if missing.
+                                </span>
+                            )}
+                        </div>
+                        {readmeWarning && (
+                            <div className="form-error-banner" role="alert" style={{ marginTop: "0.55rem", marginBottom: 0 }}>
+                                <AlertCircle size={15} />
+                                <span>{readmeWarning}</span>
                             </div>
                         )}
-                        <span className="input-hint">
-                            Used to automatically match student repositories when the repo name differs from the exact catalog name. Click any keyword chip to rename it.
-                        </span>
                     </div>
                 </div>
 
-                <div className="form-actions">
-                    <button type="submit" className="btn btn-primary btn-sm" disabled={isLoading}>
-                        {isEditing ? <Check size={15} /> : <Plus size={15} />}
-                        <span>
-                            {isLoading
-                                ? isEditing
-                                    ? "Saving..."
-                                    : "Adding..."
-                                : isEditing
-                                  ? "Save Changes"
-                                  : "Add Experiment"}
-                        </span>
-                    </button>
+                <div className="form-actions-bar">
                     {onCancel && (
                         <button
                             type="button"
-                            className="btn btn-secondary btn-sm"
+                            className="btn btn-secondary"
                             onClick={onCancel}
                             disabled={isLoading}
                         >
                             Cancel
                         </button>
                     )}
+                    <button
+                        type="submit"
+                        className="btn btn-primary"
+                        disabled={isLoading}
+                    >
+                        {isEditing ? <Check size={15} /> : <Plus size={15} />}
+                        <span>
+                            {isLoading
+                                ? isEditing
+                                    ? "Updating..."
+                                    : "Adding..."
+                                : isEditing
+                                  ? "Update Experiment"
+                                  : "Add Experiment"}
+                        </span>
+                    </button>
                 </div>
             </form>
         </div>

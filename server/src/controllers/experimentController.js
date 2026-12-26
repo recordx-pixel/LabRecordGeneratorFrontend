@@ -1,26 +1,9 @@
 const Experiment = require("../models/Experiment");
-
-const normalizeKeywords = (raw) => {
-    const items = Array.isArray(raw)
-        ? raw
-        : typeof raw === "string"
-          ? raw.split(",")
-          : [];
-
-    const seen = new Set();
-    const result = [];
-
-    for (const item of items) {
-        const cleaned = String(item || "").trim().toLowerCase().slice(0, 60);
-        if (cleaned && !seen.has(cleaned)) {
-            seen.add(cleaned);
-            result.push(cleaned);
-            if (result.length >= 25) break;
-        }
-    }
-
-    return result;
-};
+const { parseReadmeContent } = require("../services/readmeParser");
+const {
+    getRepositoryReadme,
+    getRawMarkdownFile
+} = require("../services/githubService");
 
 const parseGithubUrl = (rawUrl, { requestedIsFile, requestedIsRepo } = {}) => {
     const cleanedUrl = String(rawUrl || "").trim();
@@ -83,13 +66,15 @@ const parseGithubUrl = (rawUrl, { requestedIsFile, requestedIsRepo } = {}) => {
     const isFile = explicitFile !== null ? explicitFile : urlIsFile;
     const isRepo = !isFile;
 
+    const owner = pathParts[0];
     const repositoryName = pathParts[1].replace(/\.git$/i, "");
-    if (!repositoryName) {
+    if (!owner || !repositoryName) {
         return {
             error: "GitHub URL must contain username and repository name"
         };
     }
 
+    const branch = isFile ? pathParts[3] : "main";
     const filePath = isFile
         ? pathParts
               .slice(4)
@@ -105,11 +90,113 @@ const parseGithubUrl = (rawUrl, { requestedIsFile, requestedIsRepo } = {}) => {
 
     return {
         githubUrl: cleanedUrl,
+        owner,
         repositoryName,
+        branch,
         isRepo,
         isFile,
         filePath
     };
+};
+
+const resolveReadmeForGithubUrl = async (parsedGithub) => {
+    if (!parsedGithub?.owner || !parsedGithub?.repositoryName) {
+        return { content: "", fileName: "" };
+    }
+
+    if (parsedGithub.isFile && parsedGithub.filePath) {
+        if (/\.(md|markdown|txt)$/i.test(parsedGithub.filePath)) {
+            const content = await getRawMarkdownFile(
+                parsedGithub.owner,
+                parsedGithub.repositoryName,
+                parsedGithub.branch,
+                parsedGithub.filePath
+            );
+            if (content && content.trim()) {
+                return {
+                    content,
+                    fileName: parsedGithub.filePath.split("/").pop() || "README.md"
+                };
+            }
+        } else {
+            // Folder /tree/ URL: try README.md inside that folder
+            const folderReadmePath = `${parsedGithub.filePath.replace(/\/+$/, "")}/README.md`;
+            const content = await getRawMarkdownFile(
+                parsedGithub.owner,
+                parsedGithub.repositoryName,
+                parsedGithub.branch,
+                folderReadmePath
+            );
+            if (content && content.trim()) {
+                return {
+                    content,
+                    fileName: "README.md"
+                };
+            }
+        }
+        return { content: "", fileName: "" };
+    }
+
+    const content = await getRepositoryReadme(
+        parsedGithub.owner,
+        parsedGithub.repositoryName,
+        { forceRefresh: true }
+    );
+    if (content && content.trim()) {
+        return {
+            content,
+            fileName: "README.md"
+        };
+    }
+    return { content: "", fileName: "" };
+};
+
+const fetchExperimentReadme = async (req, res) => {
+    try {
+        const { githubUrl, isRepo, isFile } = req.body;
+        if (!githubUrl) {
+            return res.status(400).json({
+                success: false,
+                message: "GitHub URL is required"
+            });
+        }
+
+        const parsedGithub = parseGithubUrl(githubUrl, {
+            requestedIsFile: isFile,
+            requestedIsRepo: isRepo
+        });
+        if (parsedGithub.error) {
+            return res.status(400).json({
+                success: false,
+                message: parsedGithub.error
+            });
+        }
+
+        const fetched = await resolveReadmeForGithubUrl(parsedGithub);
+        if (!fetched.content) {
+            return res.status(200).json({
+                success: true,
+                found: false,
+                message: "No README found at this GitHub URL. Please upload the README.md file manually."
+            });
+        }
+
+        const parsed = parseReadmeContent(fetched.content, fetched.fileName);
+        return res.status(200).json({
+            success: true,
+            found: true,
+            readmeContent: parsed.readmeContent,
+            readmeFileName: parsed.readmeFileName,
+            headingCount: parsed.readmeHeadings.length,
+            charCount: parsed.readmeContent.length
+        });
+    } catch (error) {
+        console.error("Fetch experiment README error:", error.message);
+        return res.status(500).json({
+            success: false,
+            message: "Unable to fetch README from GitHub"
+        });
+    }
 };
 
 const getExperimentsBySubject = async (req, res) => {
@@ -139,9 +226,10 @@ const createExperiment = async (req, res) => {
             experimentNumber,
             experimentTitle,
             githubUrl,
-            keywords,
             isRepo,
-            isFile
+            isFile,
+            readmeContent,
+            readmeFileName
         } = req.body;
 
         if (!experimentNumber || !experimentTitle || !githubUrl) {
@@ -162,6 +250,22 @@ const createExperiment = async (req, res) => {
             });
         }
 
+        let effectiveReadmeContent = typeof readmeContent === "string" ? readmeContent : "";
+        let effectiveReadmeFileName = readmeFileName || "";
+        let readmeSource = effectiveReadmeContent.trim() ? "manual" : "none";
+
+        if (!effectiveReadmeContent.trim()) {
+            const fetched = await resolveReadmeForGithubUrl(parsedGithub);
+            if (fetched.content) {
+                effectiveReadmeContent = fetched.content;
+                effectiveReadmeFileName = fetched.fileName;
+                readmeSource = "github";
+            }
+        }
+
+        const parsedReadme = parseReadmeContent(effectiveReadmeContent, effectiveReadmeFileName);
+        const needsManualReadme = !parsedReadme.readmeContent;
+
         const experiment = await Experiment.create({
             subjectId: req.params.subjectId,
             experimentNumber,
@@ -171,12 +275,21 @@ const createExperiment = async (req, res) => {
             isRepo: parsedGithub.isRepo,
             isFile: parsedGithub.isFile,
             filePath: parsedGithub.filePath,
-            keywords: normalizeKeywords(keywords)
+            readmeContent: parsedReadme.readmeContent,
+            readmeFileName: parsedReadme.readmeFileName,
+            readmeHeadings: parsedReadme.readmeHeadings,
+            readmeTokens: parsedReadme.readmeTokens
         });
 
         res.status(201).json({
             success: true,
-            message: "Experiment created successfully",
+            message: needsManualReadme
+                ? "Experiment created, but no README was found at the GitHub URL. Please upload README.md manually."
+                : readmeSource === "github"
+                  ? "Experiment created and README fetched from GitHub automatically."
+                  : "Experiment created successfully",
+            needsManualReadme,
+            readmeSource,
             experiment
         });
     } catch (error) {
@@ -195,9 +308,10 @@ const updateExperiment = async (req, res) => {
             experimentNumber,
             experimentTitle,
             githubUrl,
-            keywords,
             isRepo,
-            isFile
+            isFile,
+            readmeContent,
+            readmeFileName
         } = req.body;
 
         if (!experimentNumber || !experimentTitle || !githubUrl) {
@@ -227,8 +341,32 @@ const updateExperiment = async (req, res) => {
             isFile: parsedGithub.isFile,
             filePath: parsedGithub.filePath
         };
-        if (keywords !== undefined) {
-            updateFields.keywords = normalizeKeywords(keywords);
+        let readmeSource = "unchanged";
+        let needsManualReadme = false;
+
+        if (readmeContent !== undefined) {
+            let effectiveReadmeContent = typeof readmeContent === "string" ? readmeContent : "";
+            let effectiveReadmeFileName = readmeFileName || "";
+
+            if (!effectiveReadmeContent.trim()) {
+                const fetched = await resolveReadmeForGithubUrl(parsedGithub);
+                if (fetched.content) {
+                    effectiveReadmeContent = fetched.content;
+                    effectiveReadmeFileName = fetched.fileName;
+                    readmeSource = "github";
+                } else {
+                    readmeSource = "none";
+                }
+            } else {
+                readmeSource = "manual";
+            }
+
+            const parsedReadme = parseReadmeContent(effectiveReadmeContent, effectiveReadmeFileName);
+            updateFields.readmeContent = parsedReadme.readmeContent;
+            updateFields.readmeFileName = parsedReadme.readmeFileName;
+            updateFields.readmeHeadings = parsedReadme.readmeHeadings;
+            updateFields.readmeTokens = parsedReadme.readmeTokens;
+            needsManualReadme = !parsedReadme.readmeContent;
         }
 
         const experiment = await Experiment.findByIdAndUpdate(
@@ -249,7 +387,13 @@ const updateExperiment = async (req, res) => {
 
         res.json({
             success: true,
-            message: "Experiment updated successfully",
+            message: needsManualReadme
+                ? "Experiment updated, but no README was found at the GitHub URL. Please upload README.md manually."
+                : readmeSource === "github"
+                  ? "Experiment updated and README fetched from GitHub automatically."
+                  : "Experiment updated successfully",
+            needsManualReadme,
+            readmeSource,
             experiment
         });
     } catch (error) {
@@ -291,6 +435,7 @@ const deleteExperiment = async (req, res) => {
 
 module.exports = {
     getExperimentsBySubject,
+    fetchExperimentReadme,
     createExperiment,
     updateExperiment,
     deleteExperiment
