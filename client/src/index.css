@@ -1505,6 +1505,298 @@ textarea:focus-visible,
 /* ==========================================================================
    DATA TABLES (Admin & Record Preview)
    ========================================================================== */
+.dev-hero-card {
+    position: relative;
+    overflow: hidden;
+    margin-top: 2rem;
+    min-height: 240px;
+    padding: 1.4rem;
+    border-radius: var(--radius-xl);
+    background-color: #0b1628;
+    background-size: cover;
+    background-position: center 22%;
+    background-repeat: no-repeat;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+    transition: border-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.dev-hero-card:hover {
+    border-color: rgba(255, 255, 255, 0.34);
+}
+
+.dev-hero-scrim {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+        180deg,
+        rgba(9, 18, 34, 0.12) 0%,
+        rgba(9, 18, 34, 0.56) 46%,
+        rgba(9, 18, 34, 0.92) 100%
+    );
+    pointer-events: none;
+}
+
+.dev-hero-content {
+    position: relative;
+    z-index: 1;
+}
+
+.dev-hero-header {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.9rem;
+}
+
+.dev-hero-meta {
+    min-width: 0;
+    flex: 1;
+}
+
+.dev-hero-eyebrow {
+    display: inline-block;
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #bfdbfe;
+    margin-bottom: 0.2rem;
+}
+
+.dev-hero-name {
+    font-size: 1.35rem;
+    font-weight: 700;
+    color: #ffffff;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    margin: 0;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+}
+
+.dev-hero-role {
+    font-size: 0.82rem;
+    color: rgba(226, 232, 240, 0.9);
+    margin: 0.25rem 0 0;
+    line-height: 1.35;
+}
+
+.dev-hero-actions,
+.dev-hero-support {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.55rem;
+    margin-top: 0.85rem;
+}
+
+.dev-hero-support {
+    margin-top: 0.5rem;
+}
+
+.dev-hero-btn {
+    height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.42rem;
+    padding: 0 0.75rem;
+    border-radius: var(--radius-md);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    font-family: inherit;
+    text-decoration: none;
+    cursor: pointer;
+    color: #ffffff;
+    background: rgba(15, 23, 42, 0.58);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    backdrop-filter: blur(4px);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
+    white-space: nowrap;
+}
+
+.dev-hero-btn:hover {
+    background: rgba(255, 255, 255, 0.2);
+    border-color: rgba(255, 255, 255, 0.42);
+    transform: translateY(-1px);
+}
+
+.dev-hero-btn-linkedin:hover {
+    background: rgba(10, 102, 194, 0.78);
+    border-color: rgba(147, 197, 253, 0.7);
+}
+
+.dev-hero-btn-donate {
+    background: rgba(190, 24, 93, 0.55);
+    border-color: rgba(244, 114, 182, 0.45);
+}
+
+.dev-hero-btn-donate:hover {
+    background: rgba(219, 39, 119, 0.82);
+    border-color: rgba(249, 168, 212, 0.75);
+}
+
+.dev-hero-btn-coffee {
+    background: rgba(217, 119, 6, 0.62);
+    border-color: rgba(251, 191, 36, 0.5);
+    color: #fffbeb;
+}
+
+.dev-hero-btn-coffee:hover {
+    background: rgba(245, 158, 11, 0.88);
+    border-color: rgba(253, 230, 138, 0.8);
+    color: #1c1917;
+}
+
+.dev-hero-ext {
+    opacity: 0.7;
+}
+
+.dev-hero-notice {
+    margin: 0.6rem 0 0;
+    font-size: 0.72rem;
+    color: #fde68a;
+    line-height: 1.35;
+}
+
+/* Mobile variant below the login card — keeps the background photo + crisp dark scrim */
+.dev-hero-surface {
+    width: 100%;
+    max-width: 440px;
+    margin-top: 0;
+    min-height: 230px;
+}
+
+.dev-hero-surface:hover {
+    border-color: rgba(255, 255, 255, 0.34);
+}
+
+.dev-profile {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+}
+
+.dev-profile-sidebar {
+    margin-top: 0.65rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid var(--sidebar-border);
+}
+
+.dev-profile-brand {
+    margin-bottom: 0.7rem;
+}
+
+.dev-profile-surface {
+    padding: 0.6rem 0.85rem;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--border-color);
+    background: var(--bg-surface);
+    box-shadow: var(--shadow-xs);
+}
+
+.dev-profile-avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-full);
+    object-fit: cover;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    flex-shrink: 0;
+}
+
+.dev-profile-surface .dev-profile-avatar {
+    border-color: var(--border-strong);
+}
+
+.dev-profile-info {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+    line-height: 1.2;
+}
+
+.dev-profile-label {
+    font-size: 0.66rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sidebar-muted);
+}
+
+.dev-profile-name {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.92);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dev-profile-surface .dev-profile-label {
+    color: var(--text-muted);
+}
+
+.dev-profile-surface .dev-profile-name {
+    color: var(--text-main);
+}
+
+.dev-profile-links {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    flex-shrink: 0;
+}
+
+.dev-profile-link {
+    width: 26px;
+    height: 26px;
+    border-radius: var(--radius-sm);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(255, 255, 255, 0.78);
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.dev-profile-link:hover {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.18);
+    border-color: rgba(255, 255, 255, 0.3);
+}
+
+.dev-profile-surface .dev-profile-link {
+    color: var(--text-secondary);
+    background: var(--bg-surface-hover);
+    border-color: var(--border-color);
+}
+
+.dev-profile-surface .dev-profile-link:hover {
+    color: var(--primary-text);
+    background: var(--primary-subtle);
+    border-color: var(--primary-border);
+}
+
+.auth-brand-footer-note {
+    font-size: var(--text-xs);
+    color: var(--sidebar-muted);
+}
+
+.auth-mobile-dev-footer {
+    display: none;
+    justify-content: center;
+    margin-top: 0.75rem;
+}
+
+@media (max-width: 900px) {
+    .auth-mobile-dev-footer {
+        display: flex;
+    }
+}
+
 .table-responsive {
     width: 100%;
     overflow-x: auto;

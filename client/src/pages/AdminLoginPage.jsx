@@ -16,6 +16,7 @@ import {
 import ThemeToggle from "../components/ThemeToggle";
 import ReportBugButton from "../components/ReportBugButton";
 import ServerWakeupStatus from "../components/ServerWakeupStatus";
+import DeveloperProfile from "../components/DeveloperProfile";
 import {
     getGoogleAuthUrl,
     exchangeGoogleAuthCode,
@@ -425,10 +426,14 @@ function AdminLoginPage() {
                             <span>Editable academic preview with declaration approval and PDF export.</span>
                         </li>
                     </ul>
+
+                    <DeveloperProfile variant="hero" />
                 </div>
 
                 <div className="auth-brand-footer">
-                    RecordX Academic Portal · Verified student and faculty access
+                    <div className="auth-brand-footer-note">
+                        RecordX Academic Portal · Verified student and faculty access
+                    </div>
                 </div>
             </aside>
 
@@ -743,6 +748,10 @@ function AdminLoginPage() {
                         </>
                         )}
                     </div>
+                </div>
+
+                <div className="auth-mobile-dev-footer">
+                    <DeveloperProfile variant="hero-surface" />
                 </div>
             </section>
         </main>

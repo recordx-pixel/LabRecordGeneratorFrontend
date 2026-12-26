@@ -29,6 +29,7 @@ import ThemeToggle from "../components/ThemeToggle";
 import ReportBugButton from "../components/ReportBugButton";
 import WorkflowStepper from "../components/WorkflowStepper";
 import SubjectRequestModal from "../components/SubjectRequestModal";
+import DeveloperProfile from "../components/DeveloperProfile";
 import * as api from "../services/api";
 
 function getInitials(name, fallback = "ST") {
@@ -678,6 +679,8 @@ export default function StudentPage() {
                         <LogOut size={14} />
                         <span>Sign Out</span>
                     </button>
+
+                    <DeveloperProfile variant="sidebar" />
                 </div>
             </aside>
 

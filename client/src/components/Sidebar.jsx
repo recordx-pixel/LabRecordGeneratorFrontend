@@ -1,6 +1,7 @@
 import React from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { BookOpen, FlaskConical, GraduationCap, LogOut, X, Bug, BookPlus } from "lucide-react";
+import DeveloperProfile from "./DeveloperProfile";
 
 export default function Sidebar({
     activeTab = "subjects",
@@ -143,6 +144,8 @@ export default function Sidebar({
                         <LogOut size={14} />
                         <span>Sign Out</span>
                     </button>
+
+                    <DeveloperProfile variant="sidebar" />
                 </div>
             </aside>
         </>
