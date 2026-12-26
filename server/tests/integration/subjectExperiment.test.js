@@ -146,6 +146,40 @@ async function run() {
         assert.ok(rFetch.body.charCount > 0);
         passed++;
         console.log("PASS [integration/subjectExperiment] fetchExperimentReadme returns parsed README");
+
+        // 7. Admin README fetch passes process.env.GITHUB_TOKEN (trimmed) into githubService
+        const AdminGitHub = require("../../src/models/AdminGitHub");
+        const origAdminFindOne = AdminGitHub.findOne;
+        AdminGitHub.findOne = () => ({ select: async () => null });
+
+        const prevEnvToken = process.env.GITHUB_TOKEN;
+        let receivedToken = null;
+        process.env.GITHUB_TOKEN = "  ghp_mockRenderToken12345  ";
+        githubService.getRepositoryReadme = async (_owner, _repo, opts) => {
+            receivedToken = opts?.accessToken || null;
+            return "# Module 1\n## Aim\nLoaded using GITHUB_TOKEN.";
+        };
+        delete require.cache[expCtrlPath];
+        const { fetchExperimentReadme: fetchWithEnvToken } = require("../../src/controllers/experimentController");
+        try {
+            const rEnv = mockRes();
+            await fetchWithEnvToken(
+                {
+                    user: { role: "admin", username: "admin" },
+                    body: { githubUrl: "https://github.com/Silambarasi63/Module1", isRepo: true }
+                },
+                rEnv
+            );
+            assert.strictEqual(rEnv.statusCode, 200);
+            assert.strictEqual(rEnv.body.found, true);
+            assert.strictEqual(receivedToken, "ghp_mockRenderToken12345");
+            passed++;
+            console.log("PASS [integration/subjectExperiment] admin fetch uses trimmed process.env.GITHUB_TOKEN");
+        } finally {
+            AdminGitHub.findOne = origAdminFindOne;
+            if (prevEnvToken === undefined) delete process.env.GITHUB_TOKEN;
+            else process.env.GITHUB_TOKEN = prevEnvToken;
+        }
     } finally {
         Subject.create = origSubjectCreate;
         Subject.find = origSubjectFind;

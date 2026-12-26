@@ -39,9 +39,10 @@ const getAdminGithubAccessToken = async (req) => {
     } catch (err) {
         console.warn(`[README-FETCH] auth lookup error: ${err.message}`);
     }
-    if (process.env.GITHUB_TOKEN) {
+    const envToken = (process.env.GITHUB_TOKEN || "").trim();
+    if (envToken) {
         console.log("[README-FETCH] auth=env-GITHUB_TOKEN");
-        return process.env.GITHUB_TOKEN;
+        return envToken;
     }
     console.log("[README-FETCH] auth=none (unauthenticated)");
     return null;

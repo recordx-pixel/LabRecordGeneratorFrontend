@@ -272,7 +272,14 @@ const getRepositoryReadme = async (
         }
 
         // Fallback via GitHub's raw CDN (anonymous — bypasses expired tokens and api.github.com 60 req/hr limit).
+        // `HEAD` automatically resolves the repository's default branch even when it isn't `main` or `master`.
         const candidates = [
+            ["HEAD", "README.md"],
+            ["HEAD", "readme.md"],
+            ["HEAD", "Readme.md"],
+            ["HEAD", "README.MD"],
+            ["HEAD", "README"],
+            ["HEAD", "README.txt"],
             ["main", "README.md"],
             ["master", "README.md"],
             ["main", "readme.md"],
