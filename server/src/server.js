@@ -41,6 +41,14 @@ app.use(cors({
 
 app.use(express.json());
 
+app.get("/", (req, res) => {
+    res.json({
+        success: true,
+        status: "ready",
+        message: "RecordX backend is running"
+    });
+});
+
 app.get("/api/health", (req, res) => {
     res.json({
         success: true,

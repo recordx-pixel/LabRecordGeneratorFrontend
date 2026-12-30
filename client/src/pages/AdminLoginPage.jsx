@@ -22,6 +22,10 @@ import {
     exchangeGoogleAuthCode,
     completeGoogleSignup
 } from "../services/api";
+import {
+    checkBackendRootStatus,
+    waitForBackendReady
+} from "../utils/serverHealth";
 import "./AdminLoginPage.css";
 
 const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000/api").replace(/\/+$/, "");
@@ -91,29 +95,26 @@ function AdminLoginPage() {
     const [loading, setLoading] = useState(false);
     const [serverStatus, setServerStatus] = useState("checking"); // "checking" | "ready" | "slow"
 
-    // Pre-warm the Render backend as soon as the login page opens.
+    // Check the backend root URL webpage content on mount to detect Render cold start vs ready.
     useEffect(() => {
         const controller = new AbortController();
         const slowTimer = setTimeout(() => {
             setServerStatus((prev) => (prev === "checking" ? "slow" : prev));
         }, 1800);
-        const abortTimer = setTimeout(() => controller.abort(), 50000);
 
-        fetch(`${API_URL}/health`, { signal: controller.signal })
-            .then((res) => {
-                if (res.ok) setServerStatus("ready");
-            })
-            .catch(() => {
-                // Ignore background pre-warm errors; main submit handles user errors.
-            })
-            .finally(() => {
-                clearTimeout(slowTimer);
-                clearTimeout(abortTimer);
-            });
+        waitForBackendReady({
+            signal: controller.signal,
+            onStatusChange: (nextStatus) => {
+                setServerStatus(nextStatus);
+            },
+            maxWaitMs: 50000,
+            pollIntervalMs: 3000
+        }).finally(() => {
+            clearTimeout(slowTimer);
+        });
 
         return () => {
             clearTimeout(slowTimer);
-            clearTimeout(abortTimer);
             controller.abort();
             if (activeRequestRef.current) {
                 activeRequestRef.current.abort();
@@ -186,6 +187,26 @@ function AdminLoginPage() {
         setGoogleLoading(true);
 
         try {
+            // Before hitting the auth endpoint, confirm the Render backend root page says it's awake.
+            if (serverStatus !== "ready") {
+                const probe = await checkBackendRootStatus({ timeoutMs: 10000 });
+                if (probe.status !== "ready") {
+                    setServerStatus("slow");
+                    const ready = await waitForBackendReady({
+                        onStatusChange: setServerStatus,
+                        maxWaitMs: 45000,
+                        pollIntervalMs: 3000
+                    });
+                    if (!ready) {
+                        throw new Error(
+                            "The backend server is still waking up. Please try again in a few seconds."
+                        );
+                    }
+                } else {
+                    setServerStatus("ready");
+                }
+            }
+
             const authorizationUrl = await getGoogleAuthUrl();
             setServerStatus("ready");
             window.location.href = authorizationUrl;
@@ -272,6 +293,30 @@ function AdminLoginPage() {
         }, AUTH_REQUEST_TIMEOUT_MS);
 
         try {
+            // Confirm backend root webpage content shows the Render server is awake before submitting login.
+            if (serverStatus !== "ready") {
+                const probe = await checkBackendRootStatus({
+                    signal: controller.signal,
+                    timeoutMs: 10000
+                });
+                if (probe.status !== "ready") {
+                    setServerStatus("slow");
+                    const ready = await waitForBackendReady({
+                        signal: controller.signal,
+                        onStatusChange: setServerStatus,
+                        maxWaitMs: 45000,
+                        pollIntervalMs: 3000
+                    });
+                    if (!ready && !controller.signal.aborted) {
+                        throw new Error(
+                            "The backend server is still waking up. Please try again in a few seconds."
+                        );
+                    }
+                } else {
+                    setServerStatus("ready");
+                }
+            }
+
             const response = await fetch(`${API_URL}/auth/login`, {
                 method: "POST",
                 headers: {
