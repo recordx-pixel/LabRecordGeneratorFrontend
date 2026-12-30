@@ -13,6 +13,7 @@ const {
 } = require("../services/githubService");
 
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const TEMP_FRIEND_ACCOUNT_TTL_MS = 10 * 60 * 1000; // 10 minutes auto-removal for security
 const STATE_HEX_PATTERN = /^[a-f0-9]{64}$/i;
 const MAX_GITHUB_ACCOUNTS = 5;
 
@@ -134,6 +135,8 @@ const getNormalizedAccounts = (student) => {
               avatarUrl: acc.avatarUrl || "",
               connectedAt: acc.connectedAt || null,
               isPrimary: Boolean(acc.isPrimary),
+              isTemporary: Boolean(acc.isTemporary),
+              expiresAt: acc.expiresAt || null,
               accessToken: acc.accessToken
           }))
         : [];
@@ -167,8 +170,34 @@ const serializeAccounts = (accounts) =>
         username: acc.username,
         avatarUrl: acc.avatarUrl || "",
         connectedAt: acc.connectedAt || null,
-        isPrimary: Boolean(acc.isPrimary)
+        isPrimary: Boolean(acc.isPrimary),
+        isTemporary: Boolean(acc.isTemporary),
+        expiresAt: acc.expiresAt ? new Date(acc.expiresAt).toISOString() : null
     }));
+
+/**
+ * Security guard: automatically remove temporary friend GitHub accounts
+ * whose 10-minute TTL has expired and clear their cached repositories.
+ */
+const pruneExpiredTemporaryAccounts = async (ownerDoc) => {
+    const accounts = getNormalizedAccounts(ownerDoc);
+    const now = Date.now();
+    const expired = accounts.filter(
+        (acc) => acc.isTemporary && acc.expiresAt && new Date(acc.expiresAt).getTime() <= now
+    );
+
+    if (expired.length === 0) {
+        return accounts;
+    }
+
+    const active = accounts.filter(
+        (acc) => !(acc.isTemporary && acc.expiresAt && new Date(acc.expiresAt).getTime() <= now)
+    );
+    syncLegacyFieldsFromAccounts(ownerDoc, active);
+    await ownerDoc.save();
+    expired.forEach((acc) => clearUserRepositoryCache(acc.username));
+    return active;
+};
 
 const syncLegacyFieldsFromAccounts = (student, accounts) => {
     student.githubAccounts = accounts;
@@ -518,6 +547,11 @@ const githubCallback = async (req, res) => {
 
         let previousUsernameForCache = null;
 
+        const isTemporaryFriendLink = Boolean(isCopyLink && !isAdminCallback);
+        const tempExpiresAt = isTemporaryFriendLink
+            ? new Date(now.getTime() + TEMP_FRIEND_ACCOUNT_TTL_MS)
+            : null;
+
         if (existingIdx >= 0) {
             previousUsernameForCache = accounts[existingIdx].username;
             accounts[existingIdx] = {
@@ -525,6 +559,8 @@ const githubCallback = async (req, res) => {
                 username: githubUser.login,
                 avatarUrl: githubUser.avatar_url || accounts[existingIdx].avatarUrl || "",
                 connectedAt: now,
+                isTemporary: isTemporaryFriendLink ? true : Boolean(accounts[existingIdx].isTemporary),
+                expiresAt: isTemporaryFriendLink ? tempExpiresAt : accounts[existingIdx].expiresAt,
                 accessToken: encryptedToken
             };
         } else {
@@ -543,6 +579,8 @@ const githubCallback = async (req, res) => {
                 avatarUrl: githubUser.avatar_url || "",
                 connectedAt: now,
                 isPrimary: accounts.length === 0,
+                isTemporary: isTemporaryFriendLink,
+                expiresAt: tempExpiresAt,
                 accessToken: encryptedToken
             });
         }
@@ -598,7 +636,7 @@ const getGitHubStatus = async (req, res) => {
             });
         }
 
-        const accounts = getNormalizedAccounts(student);
+        const accounts = await pruneExpiredTemporaryAccounts(student);
         const primary = accounts.find((acc) => acc.isPrimary) || accounts[0] || null;
 
         return res.status(200).json({
@@ -634,7 +672,7 @@ const getGitHubRepositories = async (req, res) => {
             });
         }
 
-        const accounts = getNormalizedAccounts(student);
+        const accounts = await pruneExpiredTemporaryAccounts(student);
         if (accounts.length === 0) {
             return res.status(400).json({
                 success: false,
@@ -953,7 +991,7 @@ const forkGitHubRepositories = async (req, res) => {
             });
         }
 
-        const accounts = getNormalizedAccounts(studentDoc);
+        const accounts = await pruneExpiredTemporaryAccounts(studentDoc);
         if (accounts.length === 0) {
             return res.status(400).json({
                 success: false,

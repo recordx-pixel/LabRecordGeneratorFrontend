@@ -90,7 +90,7 @@ const generateRecord = async (req, res) => {
                 }
             }
 
-            if (studentDoc) {
+            if (studentDoc && req.body.forFriend !== true) {
                 let profileChanged = false;
                 const cleanName = studentName.trim();
                 const cleanReg = registerNumber.trim();
@@ -123,9 +123,15 @@ const generateRecord = async (req, res) => {
             }
 
             if (connectedAccounts.length > 0) {
-                const primary =
-                    connectedAccounts.find((acc) => acc.isPrimary) || connectedAccounts[0];
-                effectiveGithubUsername = primary.username;
+                const requestedAccountId = req.body.accountGithubId
+                    ? String(req.body.accountGithubId).trim()
+                    : "";
+                const targetAccount =
+                    (requestedAccountId &&
+                        connectedAccounts.find((acc) => acc.githubId === requestedAccountId)) ||
+                    connectedAccounts.find((acc) => acc.isPrimary) ||
+                    connectedAccounts[0];
+                effectiveGithubUsername = targetAccount.username;
 
                 const {
                     repositories: combinedRepos,
@@ -151,7 +157,9 @@ const generateRecord = async (req, res) => {
                     });
                 }
 
-                repositories = combinedRepos;
+                repositories = requestedAccountId
+                    ? combinedRepos.filter((r) => r.ownerGithubId === requestedAccountId)
+                    : combinedRepos;
             } else {
                 const publicRepos = await getUserRepositories(effectiveGithubUsername, {
                     forceRefresh

@@ -20,7 +20,8 @@ import {
     Unlink,
     Copy,
     Check,
-    BookPlus
+    BookPlus,
+    Users
 } from "lucide-react";
 import RecordPreview from "../components/RecordPreview";
 import SubjectSelectDropdown from "../components/SubjectSelectDropdown";
@@ -31,6 +32,7 @@ import WorkflowStepper from "../components/WorkflowStepper";
 import SubjectRequestModal from "../components/SubjectRequestModal";
 import DeveloperProfile from "../components/DeveloperProfile";
 import StudentProfilePanel from "../components/StudentProfilePanel";
+import FriendRecordPanel from "../components/FriendRecordPanel";
 import * as api from "../services/api";
 
 function getInitials(name, fallback = "ST") {
@@ -636,6 +638,17 @@ export default function StudentPage() {
                         <span className="nav-item-main">
                             <ShieldCheck size={16} />
                             <span>Declaration &amp; PDF</span>
+                        </span>
+                    </button>
+
+                    <button
+                        type="button"
+                        className={`nav-item ${activeSection === "friend" ? "active" : ""}`}
+                        onClick={() => navigateToSection("friend", "friend-record-section")}
+                    >
+                        <span className="nav-item-main">
+                            <Users size={16} />
+                            <span>Generate for Friend</span>
                         </span>
                     </button>
 
@@ -1279,6 +1292,15 @@ export default function StudentPage() {
                             />
                         </div>
                     )}
+
+                    <FriendRecordPanel
+                        subjects={subjectList}
+                        githubAccounts={githubAccounts}
+                        onRefreshGitHubStatus={refreshGitHubStatus}
+                        onDownloadPdf={handleDownloadPdf}
+                        isDownloadingPdf={isDownloadingPdf}
+                        showToast={showToast}
+                    />
 
                     <SubjectRequestModal
                         isOpen={showSubjectRequestModal}

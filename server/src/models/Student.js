@@ -95,6 +95,14 @@ const studentSchema = new mongoose.Schema(
                         type: Boolean,
                         default: false
                     },
+                    isTemporary: {
+                        type: Boolean,
+                        default: false
+                    },
+                    expiresAt: {
+                        type: Date,
+                        default: null
+                    },
                     accessToken: {
                         type: String,
                         select: false
