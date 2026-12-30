@@ -2,11 +2,6 @@ import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
     FlaskConical,
-    GraduationCap,
-    Shield,
-    Eye,
-    EyeOff,
-    CheckCircle2,
     AlertCircle,
     Loader2,
     GitBranch,
@@ -19,18 +14,13 @@ import ServerWakeupStatus from "../components/ServerWakeupStatus";
 import DeveloperProfile from "../components/DeveloperProfile";
 import {
     getGoogleAuthUrl,
-    exchangeGoogleAuthCode,
-    completeGoogleSignup
+    exchangeGoogleAuthCode
 } from "../services/api";
 import {
     checkBackendRootStatus,
     waitForBackendReady
 } from "../utils/serverHealth";
 import "./AdminLoginPage.css";
-
-const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000/api").replace(/\/+$/, "");
-// Render free tier cold starts typically take 25–45 seconds.
-const AUTH_REQUEST_TIMEOUT_MS = 50000;
 
 const GOOGLE_ERROR_MESSAGES = {
     access_denied: "Google sign-in was cancelled.",
@@ -41,8 +31,6 @@ const GOOGLE_ERROR_MESSAGES = {
     profile_fetch_failed: "Could not read your Google profile. Please try again.",
     email_not_verified: "Your Google account email must be verified to sign in.",
     email_linked_other_google: "This email is already linked to a different Google account.",
-    admin_google_not_configured: "Admin Google sign-in is not configured on the server yet.",
-    admin_unauthorized: "This Google account is not authorized for Administrator access.",
     oauth_failed: "Google sign-in failed. Please try again.",
     callback_failed: "Something went wrong during Google sign-in. Please try again."
 };
@@ -73,28 +61,10 @@ function GoogleMark() {
 function AdminLoginPage() {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
-    const activeRequestRef = useRef(null);
     const handledGoogleCodeRef = useRef("");
 
-    const [role, setRole] = useState("student");
-    const [isRegistering, setIsRegistering] = useState(false);
-
-    // Form states
-    const [username, setUsername] = useState("");
-    const [registerNumber, setRegisterNumber] = useState("");
-    const [studentName, setStudentName] = useState("");
-    const [githubUsername, setGithubUsername] = useState("");
-    const [password, setPassword] = useState("");
-    const [showPassword, setShowPassword] = useState(false);
-
-    // Google OAuth states
     const [googleLoading, setGoogleLoading] = useState(false);
-    const [googleSignupSession, setGoogleSignupSession] = useState(null); // { signupToken, email }
-
-    // Feedback states
     const [error, setError] = useState("");
-    const [message, setMessage] = useState("");
-    const [loading, setLoading] = useState(false);
     const [serverStatus, setServerStatus] = useState("checking"); // "checking" | "ready" | "slow"
 
     // Check the backend root URL webpage content on mount to detect Render cold start vs ready.
@@ -118,30 +88,16 @@ function AdminLoginPage() {
         return () => {
             clearTimeout(slowTimer);
             controller.abort();
-            if (activeRequestRef.current) {
-                activeRequestRef.current.abort();
-            }
         };
     }, []);
 
-    const persistStudentSession = (token, user) => {
-        localStorage.removeItem("recordx_admin_token");
-        localStorage.removeItem("recordx_admin_user");
-        localStorage.setItem("recordx_student_token", token);
-        localStorage.setItem("recordx_student_user", JSON.stringify(user));
-        navigate("/student", { replace: true });
-    };
-
-    // Handle redirect back from Google OAuth callback
+    // Handle redirect back from Google OAuth callback (auto-routes admin -> /admin, student -> /student).
     useEffect(() => {
         const googleStatus = searchParams.get("google");
         if (!googleStatus) return;
 
-        const callbackRole = searchParams.get("role") === "admin" ? "admin" : "student";
-
         if (googleStatus === "error") {
             const reason = searchParams.get("reason") || "oauth_failed";
-            setRole(callbackRole);
             setError(GOOGLE_ERROR_MESSAGES[reason] || GOOGLE_ERROR_MESSAGES.oauth_failed);
             navigate("/", { replace: true });
             return;
@@ -151,9 +107,7 @@ function AdminLoginPage() {
         if (!code || handledGoogleCodeRef.current === code) return;
         handledGoogleCodeRef.current = code;
 
-        setRole(callbackRole);
         setError("");
-        setMessage("");
         setGoogleLoading(true);
 
         exchangeGoogleAuthCode(code)
@@ -167,17 +121,11 @@ function AdminLoginPage() {
                     return;
                 }
                 if (data.type === "authenticated" && data.token && data.user) {
-                    persistStudentSession(data.token, data.user);
-                    return;
-                }
-                if (data.type === "complete" && data.signupToken) {
-                    setGoogleSignupSession({
-                        signupToken: data.signupToken,
-                        email: data.profile?.email || ""
-                    });
-                    setStudentName(data.profile?.studentName || "");
-                    setIsRegistering(true);
-                    navigate("/", { replace: true });
+                    localStorage.removeItem("recordx_admin_token");
+                    localStorage.removeItem("recordx_admin_user");
+                    localStorage.setItem("recordx_student_token", data.token);
+                    localStorage.setItem("recordx_student_user", JSON.stringify(data.user));
+                    navigate("/student", { replace: true });
                     return;
                 }
                 throw new Error("Unexpected Google sign-in response.");
@@ -189,17 +137,15 @@ function AdminLoginPage() {
             .finally(() => {
                 setGoogleLoading(false);
             });
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [searchParams]);
+    }, [searchParams, navigate]);
 
     const handleGoogleStart = async () => {
-        if (loading || googleLoading) return;
+        if (googleLoading) return;
         setError("");
-        setMessage("");
         setGoogleLoading(true);
 
         try {
-            // Before hitting the auth endpoint, confirm the Render backend root page says it's awake.
+            // Confirm backend root webpage content shows the Render server is awake before starting OAuth.
             if (serverStatus !== "ready") {
                 const probe = await checkBackendRootStatus({ timeoutMs: 10000 });
                 if (probe.status !== "ready") {
@@ -219,7 +165,7 @@ function AdminLoginPage() {
                 }
             }
 
-            const authorizationUrl = await getGoogleAuthUrl(role);
+            const authorizationUrl = await getGoogleAuthUrl();
             setServerStatus("ready");
             window.location.href = authorizationUrl;
         } catch (err) {
@@ -228,222 +174,15 @@ function AdminLoginPage() {
         }
     };
 
-    const handleGoogleSignupSubmit = async (event) => {
-        event.preventDefault();
-        if (!googleSignupSession || loading) return;
-
-        setError("");
-        if (!registerNumber.trim()) {
-            setError("Register number is required.");
-            return;
-        }
-        if (!githubUsername.trim()) {
-            setError("GitHub username is required.");
-            return;
-        }
-        if (!studentName.trim()) {
-            setError("Full name is required.");
-            return;
-        }
-
-        setLoading(true);
-        try {
-            const data = await completeGoogleSignup({
-                signupToken: googleSignupSession.signupToken,
-                registerNumber: registerNumber.trim(),
-                studentName: studentName.trim(),
-                githubUsername: githubUsername.trim()
-            });
-            persistStudentSession(data.token, data.user);
-        } catch (err) {
-            setError(err.message || "Unable to complete account creation.");
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const selectRole = (nextRole) => {
-        setRole(nextRole);
-        setIsRegistering(false);
-        setGoogleSignupSession(null);
-        setError("");
-        setMessage("");
-        setPassword("");
-        setShowPassword(false);
-    };
-
-    const validateForm = () => {
-        if (!username.trim()) return "Please enter your administrator username.";
-        if (!password) return "Please enter your password.";
-        return "";
-    };
-
-    const handleSubmit = async (event) => {
-        event.preventDefault();
-        if (role !== "admin") return;
-
-        setError("");
-        setMessage("");
-
-        const validationError = validateForm();
-        if (validationError) {
-            setError(validationError);
-            return;
-        }
-
-        // Prevent accidental duplicate submissions while a request is in flight.
-        if (loading) return;
-
-        setLoading(true);
-
-        const controller = new AbortController();
-        activeRequestRef.current = controller;
-        let timedOut = false;
-        const timeoutId = setTimeout(() => {
-            timedOut = true;
-            controller.abort();
-        }, AUTH_REQUEST_TIMEOUT_MS);
-
-        try {
-            // Confirm backend root webpage content shows the Render server is awake before submitting login.
-            if (serverStatus !== "ready") {
-                const probe = await checkBackendRootStatus({
-                    signal: controller.signal,
-                    timeoutMs: 10000
-                });
-                if (probe.status !== "ready") {
-                    setServerStatus("slow");
-                    const ready = await waitForBackendReady({
-                        signal: controller.signal,
-                        onStatusChange: setServerStatus,
-                        maxWaitMs: 45000,
-                        pollIntervalMs: 3000
-                    });
-                    if (!ready && !controller.signal.aborted) {
-                        throw new Error(
-                            "The backend server is still waking up. Please try again in a few seconds."
-                        );
-                    }
-                } else {
-                    setServerStatus("ready");
-                }
-            }
-
-            const response = await fetch(`${API_URL}/auth/login`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({ username: username.trim(), password }),
-                signal: controller.signal
-            });
-
-            setServerStatus("ready");
-
-            let data = null;
-            const contentType = response.headers.get("content-type") || "";
-            if (contentType.includes("application/json")) {
-                data = await response.json();
-            } else {
-                const rawText = await response.text();
-                if (!response.ok) {
-                    throw new Error(
-                        response.status >= 500
-                            ? "The server is temporarily unavailable. Please try again in a moment."
-                            : `Unexpected server response (${response.status}).`
-                    );
-                }
-                try {
-                    data = JSON.parse(rawText);
-                } catch {
-                    throw new Error("Received an invalid response from the server.");
-                }
-            }
-
-            if (!response.ok || !data?.success) {
-                throw new Error(data?.message || "Request failed. Please try again.");
-            }
-
-            if (isRegistering && role === "student") {
-                setIsRegistering(false);
-                setPassword("");
-                setMessage(
-                    data.message ||
-                        "Registration successful. Please check your email inbox to verify your account before signing in."
-                );
-                return;
-            }
-
-            if (!data.token || !data.user) {
-                throw new Error("The server did not return an authentication token.");
-            }
-
-            if (role === "admin") {
-                localStorage.removeItem("recordx_student_token");
-                localStorage.removeItem("recordx_student_user");
-
-                localStorage.setItem("recordx_admin_token", data.token);
-                localStorage.setItem("recordx_admin_user", JSON.stringify(data.user));
-
-                navigate("/admin", { replace: true });
-            } else {
-                localStorage.removeItem("recordx_admin_token");
-                localStorage.removeItem("recordx_admin_user");
-
-                localStorage.setItem("recordx_student_token", data.token);
-                localStorage.setItem("recordx_student_user", JSON.stringify(data.user));
-
-                navigate("/student", { replace: true });
-            }
-        } catch (err) {
-            if (err?.name === "AbortError") {
-                if (timedOut) {
-                    setError(
-                        "The request timed out. The server may be waking up or experiencing an email delay — please try again."
-                    );
-                }
-                return;
-            }
-            if (err instanceof TypeError) {
-                setError(
-                    "Unable to reach the server. Please check your internet connection and verify the backend URL."
-                );
-                return;
-            }
-            setError(err.message || "Unable to connect to the server.");
-        } finally {
-            clearTimeout(timeoutId);
-            if (activeRequestRef.current === controller) {
-                activeRequestRef.current = null;
-            }
-            setLoading(false);
-        }
-    };
-
-    const isCompletingGoogle = Boolean(googleSignupSession) && role === "student";
-
-    const heading =
-        role === "admin"
-            ? "Administrator Sign In"
-            : isCompletingGoogle
-              ? "Complete Student Profile"
-              : "Student Sign In";
-
-    const subheading =
-        role === "admin"
-            ? "Access course catalog management and experiment administration."
-            : isCompletingGoogle
-              ? "Your Google email is verified. Enter your college register number and GitHub username to finish."
-              : "Sign in with your Google account to open your lab record workspace.";
-
     const isServerWaking = serverStatus !== "ready";
-    const showWakeupAnimation = (loading || googleLoading) && isServerWaking;
+    const showWakeupAnimation = googleLoading && isServerWaking;
 
     return (
         <main className="auth-shell">
             <a href="#auth-card-main" className="skip-link">
-                Skip to sign in form
+                Skip to sign in
             </a>
+
             {/* Institutional Left Brand Panel */}
             <aside className="auth-brand-panel" aria-label="About RecordX">
                 <div className="auth-brand-top">
@@ -503,10 +242,7 @@ function AdminLoginPage() {
                         </div>
                         <span>RecordX</span>
                     </div>
-                    <ReportBugButton
-                        role={role === "admin" ? "admin" : "guest"}
-                        reporterEmail=""
-                    />
+                    <ReportBugButton role="guest" reporterEmail="" />
                     <ThemeToggle />
                 </div>
 
@@ -519,9 +255,12 @@ function AdminLoginPage() {
                         {showWakeupAnimation && (
                             <div className="auth-card-loading-bar" aria-hidden="true" />
                         )}
+
                         <div className="auth-card-header">
-                            <h1>{heading}</h1>
-                            <p>{subheading}</p>
+                            <h1>Sign in to RecordX</h1>
+                            <p>
+                                Continue with your Google account. Administrators and students are routed automatically to their workspace.
+                            </p>
                             <div
                                 className={`server-status-pill ${serverStatus}`}
                                 aria-live="polite"
@@ -537,244 +276,25 @@ function AdminLoginPage() {
                             </div>
                         </div>
 
-                        <div
-                            className="role-switch-container"
-                            role="group"
-                            aria-label="Account role"
-                        >
+                        <div className="auth-form">
                             <button
                                 type="button"
-                                onClick={() => selectRole("student")}
-                                disabled={loading}
-                                aria-pressed={role === "student"}
-                                className={`role-tab-btn ${role === "student" ? "active" : ""}`}
+                                className={`google-auth-btn ${showWakeupAnimation ? "is-loading" : ""}`}
+                                onClick={handleGoogleStart}
+                                disabled={googleLoading}
                             >
-                                <GraduationCap size={16} aria-hidden="true" />
-                                <span>Student</span>
+                                {googleLoading ? (
+                                    <>
+                                        <Loader2 size={16} className="animate-spin" />
+                                        <span>Connecting to Google...</span>
+                                    </>
+                                ) : (
+                                    <>
+                                        <GoogleMark />
+                                        <span>Continue with Google</span>
+                                    </>
+                                )}
                             </button>
-
-                            <button
-                                type="button"
-                                onClick={() => selectRole("admin")}
-                                disabled={loading}
-                                aria-pressed={role === "admin"}
-                                className={`role-tab-btn ${role === "admin" ? "active" : ""}`}
-                            >
-                                <Shield size={16} aria-hidden="true" />
-                                <span>Admin</span>
-                            </button>
-                        </div>
-
-                        {isCompletingGoogle ? (
-                            <form onSubmit={handleGoogleSignupSubmit} className="auth-form" noValidate>
-                                <div className="google-verified-pill">
-                                    <CheckCircle2 size={16} aria-hidden="true" />
-                                    <span>Verified: {googleSignupSession.email}</span>
-                                </div>
-
-                                <div className="auth-two-col">
-                                    <div className="form-group">
-                                        <label htmlFor="google-reg-number">Register Number</label>
-                                        <input
-                                            id="google-reg-number"
-                                            type="text"
-                                            className="form-control tabular-nums"
-                                            value={registerNumber}
-                                            onChange={(e) => {
-                                                setRegisterNumber(e.target.value);
-                                                if (error) setError("");
-                                            }}
-                                            placeholder="212225240107"
-                                            autoFocus
-                                            required
-                                        />
-                                    </div>
-                                    <div className="form-group">
-                                        <label htmlFor="google-gh-user">GitHub Username</label>
-                                        <input
-                                            id="google-gh-user"
-                                            type="text"
-                                            className="form-control"
-                                            value={githubUsername}
-                                            onChange={(e) => {
-                                                setGithubUsername(e.target.value);
-                                                if (error) setError("");
-                                            }}
-                                            placeholder="octocat"
-                                            required
-                                        />
-                                    </div>
-                                </div>
-
-                                <div className="form-group">
-                                    <label htmlFor="google-student-name">Full Name</label>
-                                    <input
-                                        id="google-student-name"
-                                        type="text"
-                                        className="form-control"
-                                        value={studentName}
-                                        onChange={(e) => {
-                                            setStudentName(e.target.value);
-                                            if (error) setError("");
-                                        }}
-                                        placeholder="Enter your full name"
-                                        autoComplete="name"
-                                        required
-                                    />
-                                </div>
-
-                                {error && (
-                                    <div role="alert" className="auth-alert auth-alert-error">
-                                        <AlertCircle size={16} />
-                                        <span>{error}</span>
-                                    </div>
-                                )}
-
-                                <ServerWakeupStatus
-                                    isActive={loading && isServerWaking}
-                                    actionLabel="Creating account"
-                                />
-
-                                <button
-                                    type="submit"
-                                    className={`btn btn-primary auth-submit-btn ${loading && isServerWaking ? "is-loading" : ""}`}
-                                    disabled={loading}
-                                >
-                                    {loading ? (
-                                        <>
-                                            <Loader2 size={16} className="animate-spin" />
-                                            <span>Finishing setup...</span>
-                                        </>
-                                    ) : (
-                                        "Create Account & Sign In"
-                                    )}
-                                </button>
-
-                                <div className="auth-divider-row auth-divider-compact">
-                                    <button
-                                        type="button"
-                                        className="auth-text-link"
-                                        disabled={loading}
-                                        onClick={() => {
-                                            setGoogleSignupSession(null);
-                                            setIsRegistering(false);
-                                            setError("");
-                                        }}
-                                    >
-                                        Cancel and return to sign in
-                                    </button>
-                                </div>
-                            </form>
-                        ) : role === "student" ? (
-                            <div className="auth-form">
-                                <button
-                                    type="button"
-                                    className={`google-auth-btn ${googleLoading && isServerWaking ? "is-loading" : ""}`}
-                                    onClick={handleGoogleStart}
-                                    disabled={loading || googleLoading}
-                                >
-                                    {googleLoading ? (
-                                        <>
-                                            <Loader2 size={16} className="animate-spin" />
-                                            <span>Connecting to Google...</span>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <GoogleMark />
-                                            <span>Continue with Google</span>
-                                        </>
-                                    )}
-                                </button>
-
-                                {error && (
-                                    <div role="alert" className="auth-alert auth-alert-error">
-                                        <AlertCircle size={16} />
-                                        <span>{error}</span>
-                                    </div>
-                                )}
-
-                                {message && (
-                                    <div role="status" className="auth-alert auth-alert-success">
-                                        <CheckCircle2 size={16} />
-                                        <div>
-                                            <div>{message}</div>
-                                        </div>
-                                    </div>
-                                )}
-
-                                <ServerWakeupStatus
-                                    isActive={showWakeupAnimation}
-                                    actionLabel="Connecting Google"
-                                />
-                            </div>
-                        ) : (
-                        <>
-                        <button
-                            type="button"
-                            className={`google-auth-btn ${googleLoading && isServerWaking ? "is-loading" : ""}`}
-                            onClick={handleGoogleStart}
-                            disabled={loading || googleLoading}
-                        >
-                            {googleLoading ? (
-                                <>
-                                    <Loader2 size={16} className="animate-spin" />
-                                    <span>Connecting to Google...</span>
-                                </>
-                            ) : (
-                                <>
-                                    <GoogleMark />
-                                    <span>Continue with Google (Admin)</span>
-                                </>
-                            )}
-                        </button>
-                        <div className="auth-or-divider" aria-hidden="true">
-                            <span>or with username</span>
-                        </div>
-                        <form onSubmit={handleSubmit} className="auth-form" noValidate>
-                            <div className="form-group">
-                                <label htmlFor="admin-username">Username</label>
-                                <input
-                                    id="admin-username"
-                                    type="text"
-                                    className="form-control"
-                                    value={username}
-                                    onChange={(e) => {
-                                        setUsername(e.target.value);
-                                        if (error) setError("");
-                                    }}
-                                    placeholder="Enter administrator username"
-                                    autoComplete="username"
-                                    required
-                                />
-                            </div>
-
-                            <div className="form-group">
-                                <label htmlFor="password">Password</label>
-                                <div className="password-input-wrapper">
-                                    <input
-                                        id="password"
-                                        type={showPassword ? "text" : "password"}
-                                        className="form-control"
-                                        value={password}
-                                        onChange={(e) => {
-                                            setPassword(e.target.value);
-                                            if (error) setError("");
-                                        }}
-                                        placeholder="Enter your password"
-                                        autoComplete="current-password"
-                                        required
-                                    />
-                                    <button
-                                        type="button"
-                                        className="password-toggle-btn"
-                                        onClick={() => setShowPassword((prev) => !prev)}
-                                        aria-label={showPassword ? "Hide password" : "Show password"}
-                                        title={showPassword ? "Hide password" : "Show password"}
-                                    >
-                                        {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                                    </button>
-                                </div>
-                            </div>
 
                             {error && (
                                 <div role="alert" className="auth-alert auth-alert-error">
@@ -783,48 +303,11 @@ function AdminLoginPage() {
                                 </div>
                             )}
 
-                            {message && (
-                                <div role="status" className="auth-alert auth-alert-success">
-                                    <CheckCircle2 size={16} />
-                                    <div>
-                                        <div>{message}</div>
-                                    </div>
-                                </div>
-                            )}
-
                             <ServerWakeupStatus
                                 isActive={showWakeupAnimation}
-                                actionLabel="Signing in"
+                                actionLabel="Connecting Google"
                             />
-
-                            <button
-                                type="submit"
-                                className={`btn btn-primary auth-submit-btn ${loading && isServerWaking ? "is-loading" : ""}`}
-                                disabled={loading || googleLoading}
-                            >
-                                {loading ? (
-                                    <>
-                                        <Loader2 size={16} className="animate-spin" />
-                                        <span>Signing in...</span>
-                                    </>
-                                ) : (
-                                    "Sign In as Admin"
-                                )}
-                            </button>
-                        </form>
-
-                        <div className="auth-divider-row">
-                            <button
-                                type="button"
-                                className="auth-text-link"
-                                disabled={loading}
-                                onClick={() => selectRole("student")}
-                            >
-                                Return to student sign in
-                            </button>
                         </div>
-                        </>
-                        )}
                     </div>
                 </div>
 

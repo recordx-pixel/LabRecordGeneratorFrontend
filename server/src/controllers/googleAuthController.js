@@ -117,14 +117,6 @@ const startGoogleAuth = async (req, res) => {
             });
         }
 
-        const requestedRole = req.query?.role === "admin" ? "admin" : "student";
-        if (requestedRole === "admin" && getAllowedAdminEmails().length === 0) {
-            return res.status(500).json({
-                success: false,
-                message: "Admin Google sign-in is not configured. Set ADMIN_GOOGLE_EMAILS on the server."
-            });
-        }
-
         cleanupExpiredEntries(pendingStateNonces);
         const nonce = crypto.randomBytes(32).toString("hex");
         pendingStateNonces.set(sha256(nonce), Date.now() + OAUTH_STATE_TTL_MS);
@@ -132,8 +124,7 @@ const startGoogleAuth = async (req, res) => {
         const state = jwt.sign(
             {
                 purpose: "google_oauth_state",
-                nonce,
-                role: requestedRole
+                nonce
             },
             process.env.JWT_SECRET,
             { expiresIn: "10m" }
@@ -270,26 +261,9 @@ const googleAuthCallback = async (req, res) => {
             });
         }
 
-        // Admin Google OAuth flow: strictly allow only emails configured in ADMIN_GOOGLE_EMAILS.
-        if (decodedState?.role === "admin") {
-            const allowedAdminEmails = getAllowedAdminEmails();
-            if (allowedAdminEmails.length === 0) {
-                return redirectToAuthPage(res, {
-                    google: "error",
-                    reason: "admin_google_not_configured",
-                    role: "admin"
-                });
-            }
-
-            if (!allowedAdminEmails.includes(email)) {
-                console.warn(`Blocked unauthorized admin Google login attempt: ${email}`);
-                return redirectToAuthPage(res, {
-                    google: "error",
-                    reason: "admin_unauthorized",
-                    role: "admin"
-                });
-            }
-
+        // Unified Google Sign-In: automatically route allowlisted emails to Admin, all others to Student.
+        const allowedAdminEmails = getAllowedAdminEmails();
+        if (allowedAdminEmails.includes(email)) {
             const adminUser = {
                 role: "admin",
                 username: process.env.ADMIN_USERNAME || email.split("@")[0] || "admin",
