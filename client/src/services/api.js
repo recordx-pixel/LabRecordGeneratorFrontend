@@ -378,6 +378,34 @@ const getStudentHeaders = (includeJson = false) => {
     return headers;
 };
 
+export const getMyStudentProfile = async () => {
+    const response = await fetch(`${BASE_URL}/students/me`, {
+        headers: getStudentHeaders(false)
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to load student profile");
+    }
+
+    return data.student;
+};
+
+export const updateMyStudentProfile = async (profileData) => {
+    const response = await fetch(`${BASE_URL}/students/me`, {
+        method: "PUT",
+        headers: getStudentHeaders(true),
+        body: JSON.stringify(profileData)
+    });
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to save student profile");
+    }
+
+    return data;
+};
+
 export const getGitHubConnectUrl = async () => {
     const response = await fetch(`${BASE_URL}/github/connect`, {
         headers: getStudentHeaders()

@@ -16,6 +16,24 @@ const studentSchema = new mongoose.Schema(
             trim: true
         },
 
+        department: {
+            type: String,
+            trim: true,
+            default: ""
+        },
+
+        year: {
+            type: String,
+            trim: true,
+            default: ""
+        },
+
+        phone: {
+            type: String,
+            trim: true,
+            default: ""
+        },
+
         githubUsername: {
             type: String,
             trim: true,

@@ -30,6 +30,7 @@ import ReportBugButton from "../components/ReportBugButton";
 import WorkflowStepper from "../components/WorkflowStepper";
 import SubjectRequestModal from "../components/SubjectRequestModal";
 import DeveloperProfile from "../components/DeveloperProfile";
+import StudentProfilePanel from "../components/StudentProfilePanel";
 import * as api from "../services/api";
 
 function getInitials(name, fallback = "ST") {
@@ -591,6 +592,17 @@ export default function StudentPage() {
                     <div className="nav-section-title">Workspace</div>
                     <button
                         type="button"
+                        className={`nav-item ${activeSection === "profile" ? "active" : ""}`}
+                        onClick={() => navigateToSection("profile", "student-profile-section")}
+                    >
+                        <span className="nav-item-main">
+                            <User size={16} />
+                            <span>Student Information</span>
+                        </span>
+                    </button>
+
+                    <button
+                        type="button"
                         className={`nav-item ${activeSection === "setup" ? "active" : ""}`}
                         onClick={() => navigateToSection("setup", "student-setup-section")}
                     >
@@ -829,6 +841,26 @@ export default function StudentPage() {
                             </span>
                         </div>
                     </section>
+
+                    {/* Student Information / Editable Profile */}
+                    <StudentProfilePanel
+                        onProfileSaved={(saved) => {
+                            if (!saved) return;
+                            if (saved.studentName) setStudentName(saved.studentName);
+                            if (saved.registerNumber) setRegisterNumber(saved.registerNumber);
+                            if (saved.githubUsername !== undefined) {
+                                setGithubUsername(saved.githubUsername || "");
+                            }
+                            syncStoredStudent({
+                                studentName: saved.studentName,
+                                registerNumber: saved.registerNumber,
+                                githubUsername: saved.githubUsername,
+                                department: saved.department,
+                                year: saved.year,
+                                phone: saved.phone
+                            });
+                        }}
+                    />
 
                     {/* Step 1: Subject & Student Configuration */}
                     <section id="student-setup-section" className="panel">
