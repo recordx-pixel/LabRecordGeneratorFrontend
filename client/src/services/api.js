@@ -152,8 +152,9 @@ export const deleteSubjectRequest = async (requestId) => {
     return data;
 };
 
-export const getGoogleAuthUrl = async () => {
-    const response = await fetch(`${BASE_URL}/auth/student/google/start`);
+export const getGoogleAuthUrl = async (role = "student") => {
+    const query = role === "admin" ? "?role=admin" : "";
+    const response = await fetch(`${BASE_URL}/auth/student/google/start${query}`);
     const data = await response.json();
 
     if (!response.ok || !data.success || !data.authorizationUrl) {

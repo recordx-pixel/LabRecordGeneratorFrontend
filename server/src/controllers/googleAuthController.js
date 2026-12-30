@@ -100,12 +100,28 @@ const issueStudentAuthResponse = (student) => {
     };
 };
 
+const getAllowedAdminEmails = () => {
+    const raw = process.env.ADMIN_GOOGLE_EMAILS || process.env.ADMIN_GOOGLE_EMAIL || "";
+    return raw
+        .split(/[,\s]+/)
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean);
+};
+
 const startGoogleAuth = async (req, res) => {
     try {
         if (!isGoogleOAuthConfigured()) {
             return res.status(500).json({
                 success: false,
                 message: "Google sign-in is not configured on the server."
+            });
+        }
+
+        const requestedRole = req.query?.role === "admin" ? "admin" : "student";
+        if (requestedRole === "admin" && getAllowedAdminEmails().length === 0) {
+            return res.status(500).json({
+                success: false,
+                message: "Admin Google sign-in is not configured. Set ADMIN_GOOGLE_EMAILS on the server."
             });
         }
 
@@ -116,7 +132,8 @@ const startGoogleAuth = async (req, res) => {
         const state = jwt.sign(
             {
                 purpose: "google_oauth_state",
-                nonce
+                nonce,
+                role: requestedRole
             },
             process.env.JWT_SECRET,
             { expiresIn: "10m" }
@@ -250,6 +267,49 @@ const googleAuthCallback = async (req, res) => {
             return redirectToAuthPage(res, {
                 google: "error",
                 reason: "email_not_verified"
+            });
+        }
+
+        // Admin Google OAuth flow: strictly allow only emails configured in ADMIN_GOOGLE_EMAILS.
+        if (decodedState?.role === "admin") {
+            const allowedAdminEmails = getAllowedAdminEmails();
+            if (allowedAdminEmails.length === 0) {
+                return redirectToAuthPage(res, {
+                    google: "error",
+                    reason: "admin_google_not_configured",
+                    role: "admin"
+                });
+            }
+
+            if (!allowedAdminEmails.includes(email)) {
+                console.warn(`Blocked unauthorized admin Google login attempt: ${email}`);
+                return redirectToAuthPage(res, {
+                    google: "error",
+                    reason: "admin_unauthorized",
+                    role: "admin"
+                });
+            }
+
+            const adminUser = {
+                role: "admin",
+                username: process.env.ADMIN_USERNAME || email.split("@")[0] || "admin",
+                email,
+                name: studentName || email.split("@")[0] || "Administrator"
+            };
+            const adminToken = jwt.sign(adminUser, process.env.JWT_SECRET, {
+                expiresIn: "8h"
+            });
+
+            const handoffCode = createHandoffCode({
+                type: "admin_authenticated",
+                token: adminToken,
+                user: adminUser
+            });
+
+            return redirectToAuthPage(res, {
+                google: "authenticated",
+                role: "admin",
+                code: handoffCode
             });
         }
 

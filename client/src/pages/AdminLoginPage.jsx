@@ -41,6 +41,8 @@ const GOOGLE_ERROR_MESSAGES = {
     profile_fetch_failed: "Could not read your Google profile. Please try again.",
     email_not_verified: "Your Google account email must be verified to sign in.",
     email_linked_other_google: "This email is already linked to a different Google account.",
+    admin_google_not_configured: "Admin Google sign-in is not configured on the server yet.",
+    admin_unauthorized: "This Google account is not authorized for Administrator access.",
     oauth_failed: "Google sign-in failed. Please try again.",
     callback_failed: "Something went wrong during Google sign-in. Please try again."
 };
@@ -135,9 +137,11 @@ function AdminLoginPage() {
         const googleStatus = searchParams.get("google");
         if (!googleStatus) return;
 
+        const callbackRole = searchParams.get("role") === "admin" ? "admin" : "student";
+
         if (googleStatus === "error") {
             const reason = searchParams.get("reason") || "oauth_failed";
-            setRole("student");
+            setRole(callbackRole);
             setError(GOOGLE_ERROR_MESSAGES[reason] || GOOGLE_ERROR_MESSAGES.oauth_failed);
             navigate("/", { replace: true });
             return;
@@ -147,13 +151,21 @@ function AdminLoginPage() {
         if (!code || handledGoogleCodeRef.current === code) return;
         handledGoogleCodeRef.current = code;
 
-        setRole("student");
+        setRole(callbackRole);
         setError("");
         setMessage("");
         setGoogleLoading(true);
 
         exchangeGoogleAuthCode(code)
             .then((data) => {
+                if (data.type === "admin_authenticated" && data.token && data.user) {
+                    localStorage.removeItem("recordx_student_token");
+                    localStorage.removeItem("recordx_student_user");
+                    localStorage.setItem("recordx_admin_token", data.token);
+                    localStorage.setItem("recordx_admin_user", JSON.stringify(data.user));
+                    navigate("/admin", { replace: true });
+                    return;
+                }
                 if (data.type === "authenticated" && data.token && data.user) {
                     persistStudentSession(data.token, data.user);
                     return;
@@ -207,7 +219,7 @@ function AdminLoginPage() {
                 }
             }
 
-            const authorizationUrl = await getGoogleAuthUrl();
+            const authorizationUrl = await getGoogleAuthUrl(role);
             setServerStatus("ready");
             window.location.href = authorizationUrl;
         } catch (err) {
@@ -697,6 +709,27 @@ function AdminLoginPage() {
                             </div>
                         ) : (
                         <>
+                        <button
+                            type="button"
+                            className={`google-auth-btn ${googleLoading && isServerWaking ? "is-loading" : ""}`}
+                            onClick={handleGoogleStart}
+                            disabled={loading || googleLoading}
+                        >
+                            {googleLoading ? (
+                                <>
+                                    <Loader2 size={16} className="animate-spin" />
+                                    <span>Connecting to Google...</span>
+                                </>
+                            ) : (
+                                <>
+                                    <GoogleMark />
+                                    <span>Continue with Google (Admin)</span>
+                                </>
+                            )}
+                        </button>
+                        <div className="auth-or-divider" aria-hidden="true">
+                            <span>or with username</span>
+                        </div>
                         <form onSubmit={handleSubmit} className="auth-form" noValidate>
                             <div className="form-group">
                                 <label htmlFor="admin-username">Username</label>
