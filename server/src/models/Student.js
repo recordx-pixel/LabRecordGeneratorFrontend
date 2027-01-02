@@ -5,8 +5,6 @@ const studentSchema = new mongoose.Schema(
     {
         registerNumber: {
             type: String,
-            unique: true,
-            sparse: true,
             trim: true
         },
 
@@ -149,6 +147,17 @@ const studentSchema = new mongoose.Schema(
     },
     {
         timestamps: true
+    }
+);
+
+studentSchema.index(
+    { registerNumber: 1 },
+    {
+        unique: true,
+        name: "registerNumber_1",
+        partialFilterExpression: {
+            registerNumber: { $type: "string", $gt: "" }
+        }
     }
 );
 
